@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ClassRoom, DateRange } from '../shared/types'
 import type { Send } from './App'
+import { PhotoImport } from './PhotoImport'
 
 type Tab = 'students' | 'projector' | 'reset' | 'vacations'
 const TABS: [Tab, string][] = [['students', 'תלמידים'], ['projector', 'חיבור המקרן'], ['reset', 'איפוס וארכיון'], ['vacations', 'חופשות']]
@@ -41,6 +42,7 @@ function Students({ room, send, onDeleted }: { room: ClassRoom; send: Send; onDe
   }
   const sorted = [...room.students].sort((a, b) => a.name.localeCompare(b.name, 'he'))
   return <section>
+    <PhotoImport room={room} send={send} />
     <form onSubmit={add}>
       <label>הוספת תלמידים, שם בכל שורה
         <textarea rows={4} value={names} onInput={e => setNames(e.currentTarget.value)} />

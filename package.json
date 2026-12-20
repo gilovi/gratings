@@ -4,17 +4,19 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "dev": "vite build && wrangler dev --port 8787",
+    "build": "node scripts/copy-ocr.mjs && vite build",
+    "dev": "npm run build && wrangler dev --port 8787",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test",
-    "deploy": "npm run check && vite build && wrangler deploy"
+    "deploy": "npm run check && npm run build && wrangler deploy"
   },
   "dependencies": {
     "@fontsource-variable/rubik": "^5.3.1",
-    "preact": "^11.3.0"
+    "@tesseract.js-data/heb": "^1.0.0",
+    "preact": "^11.3.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
