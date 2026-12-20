@@ -1,0 +1,46 @@
+/* Always light: a dark board washes out on a projector in a lit room. */
+:root { color-scheme: light; --ink: #15294b; --muted: #51617c; --line: #ccd6e5; --gold: #ffc53d; --rise: #08704f; --fall: #c01f35; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { background: #e6ecf6; color: var(--ink); font-family: 'Rubik Variable', system-ui, sans-serif; }
+
+#board { height: 100%; display: flex; flex-direction: column; padding: 2.2vh 2.2vw; }
+header { display: flex; align-items: center; gap: 20px; height: 8vh; margin-bottom: 1.6vh; }
+header h1 { flex: 1; margin: 0; font-size: 5.6vh; font-weight: 800; }
+#offline { color: var(--fall); font-size: 2.4vh; font-weight: 600; }
+button { font: 600 18px 'Rubik Variable', sans-serif; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--ink); color: #fff; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 4px solid var(--gold); outline-offset: 2px; }
+#full { opacity: 0; transition: opacity .2s; }
+.active #full, #full:focus-visible { opacity: 1; }
+body:not(.active) #board { cursor: none; }
+
+#stage { position: relative; flex: 1; min-height: 0; }
+.head, .card { position: absolute; top: 0; left: 0; width: var(--w); }
+.head { height: 64px; font-size: 34px; font-weight: 700; color: var(--muted); padding-inline: 10px; }
+.card { height: var(--h); will-change: transform; }
+.card.star { z-index: 3; }
+.body { height: 100%; display: flex; align-items: center; gap: calc(var(--h) * .22); padding-inline: calc(var(--h) * .2) calc(var(--h) * .28); background: #fff; border-radius: calc(var(--h) * .2); box-shadow: 0 2px 0 var(--line); }
+.rank { flex: none; width: calc(var(--h) * .62); height: calc(var(--h) * .62); display: grid; place-items: center; border-radius: 50%; background: #e6ecf6; font-size: calc(var(--h) * .34); font-weight: 700; }
+[data-medal='1'] .rank { background: var(--gold); }
+[data-medal='2'] .rank { background: #c3cedd; }
+[data-medal='3'] .rank { background: #e9ab7c; }
+.name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; font-size: calc(var(--h) * .42); line-height: 1.3; font-weight: 600; }
+.points { flex: none; font-size: calc(var(--h) * .52); font-weight: 800; font-variant-numeric: tabular-nums; }
+.points.neg { color: var(--fall); }
+.rising .body { background: linear-gradient(90deg, #ffe596, #ffc53d); box-shadow: 0 0 0 4px #ff9f1c, 0 18px 50px rgb(255 159 28 / .6); }
+.falling .body { background: #ffd5da; box-shadow: 0 0 0 4px var(--fall), 0 14px 36px rgb(192 31 53 / .4); }
+.badge { position: absolute; z-index: 4; left: calc(var(--h) * .12); top: calc(var(--h) * -.34); padding: 0 calc(var(--h) * .18); border-radius: 99px; font-size: calc(var(--h) * .42); line-height: 1.4; font-weight: 800; color: #fff; }
+.badge.up { background: var(--rise); }
+.badge.down { background: var(--fall); }
+.ring { position: absolute; inset: 0; border: 6px solid var(--gold); border-radius: calc(var(--h) * .2); }
+
+#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+#banner { position: fixed; z-index: 6; inset: 0; margin: auto; width: fit-content; max-width: 92vw; height: fit-content; padding: 3vh 5vw; border-radius: 4vh; background: var(--ink); color: var(--gold); font-size: min(11vh, 7vw); font-weight: 800; text-align: center; text-wrap: balance; pointer-events: none; opacity: 0; }
+#empty { position: absolute; inset: 45% 0 auto; text-align: center; font-size: 4vh; color: var(--muted); margin: 0; }
+
+#join { width: min(92vw, 420px); margin: 22vh auto 0; display: grid; gap: 16px; }
+#join h1, #join p { margin: 0; }
+#join label { display: grid; gap: 8px; font-size: 20px; font-weight: 600; }
+#join input { font: 700 36px 'Rubik Variable', sans-serif; letter-spacing: .12em; text-align: center; text-transform: uppercase; padding: 10px; border: 2px solid var(--line); border-radius: 12px; width: 100%; background: #fff; color: var(--ink); }
+#join-error { color: var(--fall); min-height: 1.4em; }

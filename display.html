@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>לוח מובילים</title>
+  <link rel="icon" href="/icon.svg">
+</head>
+<body>
+  <form id="join" hidden>
+    <h1>לוח מובילים</h1>
+    <label>קוד הכיתה
+      <input id="code" dir="ltr" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    </label>
+    <p id="join-error" role="alert"></p>
+    <button>הצגת הלוח</button>
+  </form>
+  <div id="board" hidden>
+    <header><h1 id="class-name"></h1><span id="offline" role="status" hidden>מתחבר מחדש…</span><button id="full">מסך מלא</button></header>
+    <main id="stage"></main>
+    <p id="empty" hidden>הלוח יתמלא כשיתווספו תלמידים</p>
+  </div>
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div id="banner" aria-live="polite"></div>
+  <script type="module" src="/src/display/main.ts"></script>
+</body>
+</html>

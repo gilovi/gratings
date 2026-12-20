@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { apply, CommandError, emptyState, parseCommand, toDisplay } from './board'
+import type { Command, TeacherState } from './types'
+
+let n = 0
+const env = { newId: () => `id${++n}`, newCode: () => `CODE${++n}`, now: () => '2026-12-20T08:00:00.000Z' }
+let state: TeacherState
+const run = (c: Command) => { state = apply(state, c, env) }
+const room = () => state.classes[0]!
+const points = () => Object.fromEntries(room().students.map(s => [s.name, s.points]))
+const idOf = (name: string) => room().students.find(s => s.name === name)!.id
+
+beforeEach(() => {
+  n = 0
+  state = emptyState()
+  run({ type: 'addClass', name: 'ז1' })
+  run({ type: 'addStudents', classId: room().id, names: ['אבי', 'בני', 'גיל'] })
+})
+
+describe('points', () => {
+  it('starts at 0, can go negative, and scores several students at once', () => {
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('אבי')], delta: -5 })
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('אבי'), idOf('גיל')], delta: 10 })
+    expect(points()).toEqual({ אבי: 5, בני: 0, גיל: 10 })
+  })
+  it('counts a student listed twice only once', () => {
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('אבי'), idOf('אבי')], delta: 5 })
+    expect(points()['אבי']).toBe(5)
+  })
+  it('undoes actions one at a time, even after a student was deleted', () => {
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('אבי'), idOf('בני')], delta: 5 })
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('אבי')], delta: 5 })
+    run({ type: 'undo', classId: room().id })
+    expect(points()).toEqual({ אבי: 5, בני: 5, גיל: 0 })
+    run({ type: 'deleteStudent', classId: room().id, studentId: idOf('בני') })
+    run({ type: 'undo', classId: room().id })
+    expect(points()).toEqual({ אבי: 0, גיל: 0 })
+  })
+  it('does not mutate the previous state', () => {
+    const before = structuredClone(state)
+    const old = state
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('אבי')], delta: 5 })
+    expect(old).toEqual(before)
+  })
+})
+
+describe('reset', () => {
+  it('archives the table and zeroes only that class', () => {
+    run({ type: 'addClass', name: 'ח2' })
+    const other = state.classes[1]!.id
+    run({ type: 'addStudents', classId: other, names: ['דנה'] })
+    run({ type: 'addPoints', classId: other, studentIds: [state.classes[1]!.students[0]!.id], delta: 5 })
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('בני')], delta: 15 })
+    run({ type: 'reset', classId: room().id })
+    expect(points()).toEqual({ אבי: 0, בני: 0, גיל: 0 })
+    expect(room().archives[0]!.rows[0]).toEqual({ name: 'בני', points: 15 })
+    expect(state.classes[1]!.students[0]!.points).toBe(5)
+  })
+  it('can be undone, removing its archive', () => {
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('בני')], delta: 15 })
+    run({ type: 'reset', classId: room().id })
+    run({ type: 'undo', classId: room().id })
+    expect(points()['בני']).toBe(15)
+    expect(room().archives).toEqual([])
+  })
+})
+
+describe('parseCommand', () => {
+  it('rejects malformed input', () => {
+    for (const bad of [null, {}, { type: 'nope' }, { type: 'setStep', step: 0 }, { type: 'setStep', step: 2.5 },
+      { type: 'addPoints', classId: 'a', studentIds: ['x'], delta: '5' }, { type: 'addPoints', classId: 'a', studentIds: [], delta: 5 },
+      { type: 'setView', classId: 'a', view: 'x' }, { type: 'addClass', name: '  ' },
+      { type: 'setVacations', vacations: [{ from: '2027-02-02', to: '2027-02-01' }] }]) {
+      expect(() => parseCommand(bad), JSON.stringify(bad)).toThrow(CommandError)
+    }
+  })
+  it('trims names and drops blank lines', () => {
+    expect(parseCommand({ type: 'addStudents', classId: 'a', names: [' אבי ', '', 'בני'] })).toEqual({ type: 'addStudents', classId: 'a', names: ['אבי', 'בני'] })
+  })
+  it('fails on an unknown class', () => {
+    expect(() => run({ type: 'reset', classId: 'missing' })).toThrow(CommandError)
+  })
+})
+
+describe('toDisplay', () => {
+  it('reports who gained or lost, including a student who just dropped off the screen', () => {
+    run({ type: 'addStudents', classId: room().id, names: ['דנה', 'הדס', 'ורד', 'זיו'] })
+    for (const s of room().students.slice(1, 6)) run({ type: 'addPoints', classId: room().id, studentIds: [s.id], delta: 10 })
+    run({ type: 'addPoints', classId: room().id, studentIds: [idOf('אבי')], delta: 20 })
+    run({ type: 'setView', classId: room().id, view: 'top' })
+    const before = room()
+    const avi = idOf('אבי')
+    run({ type: 'addPoints', classId: before.id, studentIds: [avi], delta: -20 })
+    const shown = toDisplay(state, room(), before)
+    expect(shown.rows.some(r => r.id === avi)).toBe(false)
+    expect(shown.deltas).toEqual({ [avi]: -20 })
+    expect(toDisplay(state, room()).deltas).toEqual({})
+  })
+})

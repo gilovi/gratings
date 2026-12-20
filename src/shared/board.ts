@@ -1,0 +1,142 @@
+import { displayRows, ranked } from './ranking'
+import { VIEWS, type ClassRoom, type Command, type DateRange, type DisplayState, type TeacherState, type UndoEntry, type View } from './types'
+
+/** A command the teacher can fix; the message is shown as is. */
+export class CommandError extends Error {}
+
+export interface Env { newId(): string; newCode(): string; now(): string }
+
+const MAX_UNDO = 50
+const MAX_NAME = 40
+const MAX_STUDENTS = 60
+const MAX_POINTS = 1000
+
+export const emptyState = (): TeacherState => ({ version: 0, settings: { step: 5, vacations: [] }, classes: [] })
+
+/** `before` is the class as it was before the last command, so the projector knows who to animate. */
+export function toDisplay(state: TeacherState, room: ClassRoom, before?: ClassRoom): DisplayState {
+  const rows = displayRows(room.students, room.view)
+  const deltas: Record<string, number> = {}
+  if (before) {
+    const visible = new Set([...displayRows(before.students, before.view), ...rows].map(r => r.id))
+    for (const s of room.students) {
+      const old = before.students.find(o => o.id === s.id)
+      if (old && visible.has(s.id) && old.points !== s.points) deltas[s.id] = s.points - old.points
+    }
+  }
+  return { version: state.version, className: room.name, view: room.view, rows, resets: room.archives.length, deltas }
+}
+
+/** Returns the next state; the given one is left untouched. */
+export function apply(state: TeacherState, command: Command, env: Env): TeacherState {
+  const next = structuredClone(state)
+  next.version++
+  if (command.type === 'setStep') { next.settings.step = command.step; return next }
+  if (command.type === 'setVacations') { next.settings.vacations = command.vacations; return next }
+  if (command.type === 'addClass') {
+    next.classes.push({ id: env.newId(), name: command.name, code: env.newCode(), view: 'both', students: [], undo: [], archives: [] })
+    return next
+  }
+
+  const room = next.classes.find(c => c.id === command.classId)
+  if (!room) throw new CommandError('הכיתה לא נמצאה')
+  const student = (id: string) => {
+    const found = room.students.find(s => s.id === id)
+    if (!found) throw new CommandError('התלמיד לא נמצא')
+    return found
+  }
+  const remember = (entry: UndoEntry) => { room.undo = [...room.undo, entry].slice(-MAX_UNDO) }
+
+  switch (command.type) {
+    case 'renameClass': room.name = command.name; break
+    case 'deleteClass': next.classes = next.classes.filter(c => c !== room); break
+    case 'newCode': room.code = env.newCode(); break
+    case 'setView': room.view = command.view; break
+    case 'addStudents':
+      if (room.students.length + command.names.length > MAX_STUDENTS) throw new CommandError(`אפשר עד ${MAX_STUDENTS} תלמידים בכיתה`)
+      for (const name of command.names) room.students.push({ id: env.newId(), name, points: 0 })
+      break
+    case 'renameStudent': student(command.studentId).name = command.name; break
+    case 'deleteStudent': {
+      const gone = student(command.studentId)
+      room.students = room.students.filter(s => s !== gone)
+      break
+    }
+    case 'addPoints': {
+      const chosen = [...new Set(command.studentIds)].map(student)
+      for (const s of chosen) s.points += command.delta
+      const who = chosen.length === 1 ? chosen[0]!.name : `${chosen.length} תלמידים`
+      const amount = command.delta > 0 ? `+${command.delta}` : `−${-command.delta}`
+      remember({ label: `\u2066${amount}\u2069 ל-${who}`, deltas: Object.fromEntries(chosen.map(s => [s.id, command.delta])) })
+      break
+    }
+    case 'reset': {
+      const archiveId = env.newId()
+      room.archives.unshift({ id: archiveId, at: env.now(), rows: ranked(room.students).map(({ name, points }) => ({ name, points })) })
+      remember({ label: 'איפוס הכיתה', archiveId, deltas: Object.fromEntries(room.students.map(s => [s.id, -s.points])) })
+      for (const s of room.students) s.points = 0
+      break
+    }
+    case 'undo': {
+      const last = room.undo.pop()
+      if (!last) throw new CommandError('אין פעולה לביטול')
+      for (const s of room.students) s.points -= last.deltas[s.id] ?? 0
+      if (last.archiveId) room.archives = room.archives.filter(a => a.id !== last.archiveId)
+      break
+    }
+  }
+  return next
+}
+
+const bad = (): never => { throw new CommandError('בקשה לא תקינה') }
+const text = (v: unknown): string => (typeof v === 'string' && v.length <= 100 ? v : bad())
+
+function cleanName(v: unknown): string {
+  const name = text(v).trim()
+  if (!name) throw new CommandError('צריך לכתוב שם')
+  if (name.length > MAX_NAME) throw new CommandError(`השם ארוך מדי (עד ${MAX_NAME} תווים)`)
+  return name
+}
+
+function integer(v: unknown, min: number): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > MAX_POINTS) throw new CommandError('מספר הנקודות לא תקין')
+  return v
+}
+
+function list(v: unknown, max: number): unknown[] {
+  return Array.isArray(v) && v.length <= max ? v : bad()
+}
+
+function range(v: unknown): DateRange {
+  const { from, to } = (v ?? {}) as Record<string, unknown>
+  const valid = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d))
+  if (!valid(from) || !valid(to) || from > to) throw new CommandError('תאריכי החופשה לא תקינים')
+  return { from, to }
+}
+
+/** Validates untrusted JSON. */
+export function parseCommand(input: unknown): Command {
+  if (typeof input !== 'object' || input === null) return bad()
+  const c = input as Record<string, unknown>
+  switch (c.type) {
+    case 'addClass': return { type: c.type, name: cleanName(c.name) }
+    case 'renameClass': return { type: c.type, classId: text(c.classId), name: cleanName(c.name) }
+    case 'deleteClass': case 'newCode': case 'reset': case 'undo': return { type: c.type, classId: text(c.classId) }
+    case 'setView': return VIEWS.includes(c.view as View) ? { type: c.type, classId: text(c.classId), view: c.view as View } : bad()
+    case 'addStudents': {
+      const names = list(c.names, 200).filter(n => typeof n !== 'string' || n.trim()).map(cleanName)
+      if (!names.length) throw new CommandError('צריך לכתוב לפחות שם אחד')
+      return { type: c.type, classId: text(c.classId), names }
+    }
+    case 'renameStudent': return { type: c.type, classId: text(c.classId), studentId: text(c.studentId), name: cleanName(c.name) }
+    case 'deleteStudent': return { type: c.type, classId: text(c.classId), studentId: text(c.studentId) }
+    case 'addPoints': {
+      const studentIds = list(c.studentIds, MAX_STUDENTS).map(text)
+      const delta = integer(c.delta, -MAX_POINTS)
+      return studentIds.length && delta !== 0 ? { type: c.type, classId: text(c.classId), studentIds, delta } : bad()
+    }
+    case 'setStep': return { type: c.type, step: integer(c.step, 1) }
+    case 'setVacations': return { type: c.type, vacations: list(c.vacations, 50).map(range).sort((a, b) => a.from.localeCompare(b.from)) }
+    default: return bad()
+  }
+}
