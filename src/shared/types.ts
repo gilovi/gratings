@@ -5,13 +5,15 @@ export interface Student { id: string; name: string; points: number }
 export interface Archive { id: string; at: string; rows: { name: string; points: number }[] }
 
 /** Enough to reverse one action: what each student gained, and the archive a reset created. */
-export interface UndoEntry { label: string; deltas: Record<string, number>; archiveId?: string }
+export interface UndoEntry { label: string; deltas: Record<string, number>; base?: number; archiveId?: string }
 
 export interface ClassRoom {
   id: string
   name: string
   code: string
   view: View
+  /** What every student got from whole-class points. Students at exactly this score stay off the projector. */
+  base: number
   students: Student[]
   undo: UndoEntry[]
   archives: Archive[]

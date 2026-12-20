@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { apply, CommandError, emptyState, parseCommand, toDisplay } from './board'
+import { addBaseline, apply, CommandError, emptyState, parseCommand, toDisplay } from './board'
 import type { Command, TeacherState } from './types'
 
 let n = 0
@@ -95,5 +95,59 @@ describe('toDisplay', () => {
     expect(shown.rows.some(r => r.id === avi)).toBe(false)
     expect(shown.deltas).toEqual({ [avi]: -20 })
     expect(toDisplay(state, room()).deltas).toEqual({})
+  })
+})
+
+describe('baseline', () => {
+  const everyone = () => room().students.map(s => s.id)
+  const shown = () => toDisplay(state, room()).rows.map(r => r.name)
+  const award = (studentIds: string[], delta: number) => run({ type: 'addPoints', classId: room().id, studentIds, delta })
+
+  it('follows points given to the whole class, so only the others are shown', () => {
+    expect(shown()).toEqual([])
+    award(everyone(), 10)
+    expect(shown()).toEqual([])
+    award([idOf('אבי')], 5)
+    award([idOf('גיל')], -10)
+    expect(shown()).toEqual(['אבי', 'גיל'])
+    award([idOf('אבי')], -5)
+    expect(shown()).toEqual(['גיל'])
+  })
+  it('gives a new student the baseline', () => {
+    award(everyone(), 10)
+    run({ type: 'addStudents', classId: room().id, names: ['דנה'] })
+    expect(points()['דנה']).toBe(10)
+    expect(shown()).toEqual([])
+    run({ type: 'undo', classId: room().id })
+    expect(points()).toEqual({ אבי: 0, בני: 0, גיל: 0, דנה: 0 })
+    expect(shown()).toEqual([])
+  })
+  it('goes back to 0 on reset, and returns when the reset is undone', () => {
+    award(everyone(), 10)
+    run({ type: 'reset', classId: room().id })
+    expect(room().base).toBe(0)
+    expect(shown()).toEqual([])
+    run({ type: 'undo', classId: room().id })
+    expect(room().base).toBe(10)
+    expect(shown()).toEqual([])
+  })
+})
+
+describe('addBaseline', () => {
+  it('recovers the baseline of a class saved before baselines existed', () => {
+    const all = room().students.map(s => s.id)
+    const award = (studentIds: string[], delta: number) => run({ type: 'addPoints', classId: room().id, studentIds, delta })
+    award(all, 20)
+    run({ type: 'reset', classId: room().id })
+    award(all, 10)
+    award([all[0]!], 5)
+    const expected = structuredClone(room())
+    const old = structuredClone(room()) as Partial<typeof expected>
+    delete old.base
+    for (const entry of old.undo!) delete entry.base
+    const restored = addBaseline(old as typeof expected)
+    expect(restored.base).toBe(10)
+    expect(restored.undo.map(u => u.base)).toEqual(expected.undo.map(u => u.base))
+    expect(addBaseline(expected)).toEqual(expected)
   })
 })

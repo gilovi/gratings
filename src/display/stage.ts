@@ -107,8 +107,7 @@ export class Stage {
   private fill(card: Card, row: Row): void {
     card.row = row
     const [rank, name, points] = [...card.body.children] as [HTMLElement, HTMLElement, HTMLElement]
-    // Before anyone has points the whole class is tied for first, which says nothing.
-    rank.textContent = row.rank === 1 && row.points === 0 ? '' : String(row.rank)
+    rank.textContent = String(row.rank)
     card.body.dataset.medal = row.points > 0 && row.rank <= 3 ? String(row.rank) : ''
     points.textContent = number(row.points)
     points.classList.toggle('neg', row.points < 0)

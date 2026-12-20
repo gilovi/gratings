@@ -15,16 +15,30 @@ export const emptyState = (): TeacherState => ({ version: 0, settings: { step: 5
 
 /** `before` is the class as it was before the last command, so the projector knows who to animate. */
 export function toDisplay(state: TeacherState, room: ClassRoom, before?: ClassRoom): DisplayState {
-  const rows = displayRows(room.students, room.view)
+  const rows = displayRows(room.students, room.view, room.base)
   const deltas: Record<string, number> = {}
   if (before) {
-    const visible = new Set([...displayRows(before.students, before.view), ...rows].map(r => r.id))
+    const visible = new Set([...displayRows(before.students, before.view, before.base), ...rows].map(r => r.id))
     for (const s of room.students) {
       const old = before.students.find(o => o.id === s.id)
       if (old && visible.has(s.id) && old.points !== s.points) deltas[s.id] = s.points - old.points
     }
   }
   return { version: state.version, className: room.name, view: room.view, rows, resets: room.archives.length, deltas }
+}
+
+/** Classes saved before baselines existed: work the baseline out from the action history. */
+export function addBaseline(room: ClassRoom): ClassRoom {
+  if (typeof (room as Partial<ClassRoom>).base === 'number') return room
+  let total = 0
+  const undo = room.undo.map(entry => {
+    const given = Object.values(entry.deltas)
+    const everyone = room.students.length > 1 && room.students.every(s => s.id in entry.deltas) && given.every(d => d === given[0])
+    const base = entry.archiveId ? -total : everyone ? given[0]! : 0
+    total += base
+    return { ...entry, base }
+  })
+  return { ...room, undo, base: total }
 }
 
 /** Returns the next state; the given one is left untouched. */
@@ -34,7 +48,7 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
   if (command.type === 'setStep') { next.settings.step = command.step; return next }
   if (command.type === 'setVacations') { next.settings.vacations = command.vacations; return next }
   if (command.type === 'addClass') {
-    next.classes.push({ id: env.newId(), name: command.name, code: env.newCode(), view: 'both', students: [], undo: [], archives: [] })
+    next.classes.push({ id: env.newId(), name: command.name, code: env.newCode(), view: 'both', base: 0, students: [], undo: [], archives: [] })
     return next
   }
 
@@ -54,7 +68,7 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
     case 'setView': room.view = command.view; break
     case 'addStudents':
       if (room.students.length + command.names.length > MAX_STUDENTS) throw new CommandError(`אפשר עד ${MAX_STUDENTS} תלמידים בכיתה`)
-      for (const name of command.names) room.students.push({ id: env.newId(), name, points: 0 })
+      for (const name of command.names) room.students.push({ id: env.newId(), name, points: room.base })
       break
     case 'renameStudent': student(command.studentId).name = command.name; break
     case 'deleteStudent': {
@@ -65,22 +79,28 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
     case 'addPoints': {
       const chosen = [...new Set(command.studentIds)].map(student)
       for (const s of chosen) s.points += command.delta
+      const base = chosen.length > 1 && chosen.length === room.students.length ? command.delta : 0
+      room.base += base
       const who = chosen.length === 1 ? chosen[0]!.name : `${chosen.length} תלמידים`
       const amount = command.delta > 0 ? `+${command.delta}` : `−${-command.delta}`
-      remember({ label: `\u2066${amount}\u2069 ל-${who}`, deltas: Object.fromEntries(chosen.map(s => [s.id, command.delta])) })
+      remember({ label: `\u2066${amount}\u2069 ל-${who}`, deltas: Object.fromEntries(chosen.map(s => [s.id, command.delta])), base })
       break
     }
     case 'reset': {
       const archiveId = env.newId()
       room.archives.unshift({ id: archiveId, at: env.now(), rows: ranked(room.students).map(({ name, points }) => ({ name, points })) })
-      remember({ label: 'איפוס הכיתה', archiveId, deltas: Object.fromEntries(room.students.map(s => [s.id, -s.points])) })
+      remember({ label: 'איפוס הכיתה', archiveId, deltas: Object.fromEntries(room.students.map(s => [s.id, -s.points])), base: -room.base })
+      room.base = 0
       for (const s of room.students) s.points = 0
       break
     }
     case 'undo': {
       const last = room.undo.pop()
       if (!last) throw new CommandError('אין פעולה לביטול')
-      for (const s of room.students) s.points -= last.deltas[s.id] ?? 0
+      const base = last.base ?? 0
+      // Students who joined since then started from the baseline, so they follow it back.
+      for (const s of room.students) s.points -= last.deltas[s.id] ?? base
+      room.base -= base
       if (last.archiveId) room.archives = room.archives.filter(a => a.id !== last.archiveId)
       break
     }
