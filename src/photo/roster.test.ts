@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseRoster, type Word } from './roster'
+import { parseRoster, parseTyped, type Word } from './roster'
 
 /** Cells are [text, right edge]; words inside a cell sit close together. */
 function line(...cells: [string, number][]): Word[] {
@@ -33,5 +33,22 @@ describe('parseRoster', () => {
     const row = line(['כהן', 600], ['דניאל', 400])
     row[1]!.confidence = 40
     expect(parseRoster([row])[0]!.unsure).toBe(true)
+  })
+})
+
+describe('parseTyped', () => {
+  const typed = (text: string) => parseTyped(text).map(r => [r.first, r.last])
+  it('takes one student per line, comma or semicolon', () => {
+    expect(typed('דניאל כהן\n\nגיא פרץ, זיו;עדי וקנין ')).toEqual([['דניאל', 'כהן'], ['גיא', 'פרץ'], ['זיו', ''], ['עדי', 'וקנין']])
+  })
+  it('keeps the rest of the line as the surname', () => {
+    expect(typed('נועה בן שושן')).toEqual([['נועה', 'בן שושן']])
+  })
+  it('notices a list with the surname first, also when pasted from a spreadsheet', () => {
+    expect(typed('כהן\tדניאל\nבן שושן\tנועה\nפרץ\tגיא')).toEqual([['דניאל', 'כהן'], ['נועה', 'בן שושן'], ['גיא', 'פרץ']])
+    expect(typed('כהן דניאל\nבן שושן נועה')).toEqual([['דניאל', 'כהן'], ['נועה', 'בן שושן']])
+  })
+  it('keeps every name as typed, in any language', () => {
+    expect(typed('Maya O\'Neil\nדניאל כ')).toEqual([['Maya', "O'Neil"], ['דניאל', 'כ']])
   })
 })

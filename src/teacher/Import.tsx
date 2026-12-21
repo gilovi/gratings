@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'preact/hooks'
 import { shortNames } from '../photo/names'
-import type { RosterRow } from '../photo/roster'
+import { parseTyped, type RosterRow } from '../photo/roster'
 import type { ClassRoom } from '../shared/types'
 import type { Send } from './App'
 import { matchExisting, type FullNameStore } from './fullNames'
 
-export function PhotoImport({ room, send, fullNames }: { room: ClassRoom; send: Send; fullNames: FullNameStore }) {
+/** Adds students from a photo or typed text. Both are checked and corrected in the same table first. */
+export function Import({ room, send, fullNames }: { room: ClassRoom; send: Send; fullNames: FullNameStore }) {
+  const [typed, setTyped] = useState('')
   const [photo, setPhoto] = useState('')
   const [rows, setRows] = useState<RosterRow[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -45,10 +47,17 @@ export function PhotoImport({ room, send, fullNames }: { room: ClassRoom; send: 
       return row ? [[s.id, `${row.first.trim()} ${row.last.trim()}`]] : []
     })))
     close()
+    setTyped('')
   }
   const unsure = rows?.filter(r => r.unsure).length ?? 0
 
   return <div class="photo">
+    {!rows && <form onSubmit={e => { e.preventDefault(); close(); const list = parseTyped(typed); if (list.length) setRows(list) }}>
+      <label>הוספת תלמידים, שם מלא בכל שורה
+        <textarea rows={4} value={typed} onInput={e => setTyped(e.currentTarget.value)} />
+      </label>
+      <button class="primary" disabled={!typed.trim()}>המשך לבדיקת השמות</button>
+    </form>}
     <label class="button file">{busy ? 'קורא את הצילום…' : 'טעינה מצילום של רשימה'}
       <input type="file" accept="image/*" disabled={busy} onChange={e => {
         const file = e.currentTarget.files?.[0]
@@ -56,17 +65,18 @@ export function PhotoImport({ room, send, fullNames }: { room: ClassRoom; send: 
         if (file) void read(file)
       }} />
     </label>
-    <span class="muted">הצילום נקרא בדפדפן שלך ולא נשלח לשום מקום. שמות מלאים נשמרים רק כאן, לחיפוש.</span>
+    <span class="muted">הצילום והשמות המלאים נשארים בדפדפן שלך. לענן נשלח רק שם התצוגה.</span>
     {problem && <p class="error" role="alert">{problem}</p>}
     {rows && <div class="review">
-      <h3>זוהו {rows.length} תלמידים. כדאי להשוות לצילום לפני ההוספה.</h3>
+      <h3>{photo ? `זוהו ${rows.length} תלמידים. כדאי להשוות לצילום לפני ההוספה.` : `${rows.length} תלמידים. כדאי לבדוק את השמות לפני ההוספה.`}</h3>
+      <p class="muted">השם הפרטי והמשפחה הם השם המלא, ואפשר לתקן אותם כאן. שם התצוגה נקבע מהם, ומופיע רק על המקרן.</p>
       {unsure > 0 && <p class="error">{unsure === 1 ? 'שורה אחת מסומנת באדום, כי הזיהוי בה לא ודאי.' : `${unsure} שורות מסומנות באדום, כי הזיהוי בהן לא ודאי.`}</p>}
       {room.students.length > 0 && <p>בכיתה כבר יש {room.students.length} תלמידים. הרשימה תתווסף אליהם, אז הסר שורות של מי שכבר רשום.</p>}
       {knownCount > 0 && <p><button onClick={() => { fullNames.save(known); close() }}>רק לשמור שמות מלאים ל-{knownCount} תלמידים שכבר בכיתה</button></p>}
-      <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="הצילום שהועלה" /></a>
+      {photo && <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="הצילום שהועלה" /></a>}
       <button onClick={() => setRows(rows.map(r => ({ ...r, first: r.last, last: r.first })))}>החלפה בין שם פרטי למשפחה</button>
       <table>
-        <thead><tr><th>שם פרטי</th><th>משפחה</th><th>על הלוח</th><th /></tr></thead>
+        <thead><tr><th>שם פרטי</th><th>משפחה</th><th>שם תצוגה</th><th /></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i} class={r.unsure ? 'unsure' : ''}>
           <td><input aria-label={`שם פרטי, שורה ${i + 1}`} value={r.first} onInput={e => edit(i, { first: e.currentTarget.value })} /></td>
           <td><input aria-label={`שם משפחה, שורה ${i + 1}`} value={r.last} onInput={e => edit(i, { last: e.currentTarget.value })} /></td>

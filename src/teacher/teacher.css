@@ -72,7 +72,7 @@ dialog::backdrop { background: rgb(8 16 32 / .55); }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 dialog section { padding-top: 16px; }
 dialog form:not(.inline) { display: grid; gap: 8px; justify-items: start; } dialog form label:has(textarea), textarea { width: 100%; }
-.edit-list { list-style: none; padding: 0; display: grid; gap: 6px; }
+.edit-list { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .edit-list li { display: flex; gap: 8px; align-items: center; } .edit-list li > :first-child { flex: 1; min-width: 0; }
 .code { font-size: 44px; font-weight: 700; letter-spacing: .14em; text-align: center; margin: 18px 0; }
 details { padding: 8px 0; border-bottom: 1px solid var(--line); } summary { cursor: pointer; }
@@ -95,3 +95,7 @@ dialog .file { display: inline-block; margin-inline-end: 10px; position: relativ
 .name small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
 dialog.small { width: min(400px, 100vw - 24px); height: fit-content; }
 dialog.small label { width: 100%; } dialog.small p { margin: -4px 0 8px; font-size: 14px; }
+.photo form { margin-bottom: 14px; }
+.cols { display: flex; gap: 8px; margin: 16px 0 -8px; } .cols span { flex: 1; } .cols::after { content: ''; width: 72px; }
+.edit-list li > input { flex: 1; min-width: 0; }
+.name span { line-height: 1.25; }

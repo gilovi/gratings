@@ -4,7 +4,7 @@ import { reminderFor, todayInIsrael } from '../shared/reminder'
 import { ranked } from '../shared/ranking'
 import type { ClassRoom, Command, Student, TeacherState, View } from '../shared/types'
 import { EditStudent } from './EditStudent'
-import { matches, useFullNames, type FullNameStore } from './fullNames'
+import { fullNameOf, matches, useFullNames, type FullNameStore } from './fullNames'
 import { Manage } from './Manage'
 
 /** Resolves to the new state, or false when the command was not saved. */
@@ -162,7 +162,8 @@ function Room({ room, step, send, fullNames, onManage }: { room: ClassRoom; step
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const order = ranked(room.students)
-  const students = byRank ? order : [...order].sort((a, b) => a.name.localeCompare(b.name, 'he'))
+  const full = (s: Student) => fullNameOf(fullNames.names, s)
+  const students = byRank ? order : [...order].sort((a, b) => full(a).localeCompare(full(b), 'he'))
   const chosen = students.filter(s => picked.has(s.id)).map(s => s.id)
   const found = students.filter(s => matches(query, s.name, fullNames.names[s.id]))
   const edited = room.students.find(s => s.id === editing)
@@ -195,10 +196,10 @@ function Room({ room, step, send, fullNames, onManage }: { room: ClassRoom; step
       <button class="undo" disabled={!last} onClick={() => send({ type: 'undo', classId: room.id })}>{last ? `ביטול: ${last.label}` : 'אין מה לבטל'}</button>
     </div>
     <ul class="students">
-      {found.map(s => <StudentCard key={s.id} s={s} fullName={query.trim() ? fullNames.names[s.id] : undefined} onEdit={() => setEditing(s.id)} step={step} picked={picked.has(s.id)} onPick={() => toggle(s.id)} onScore={d => score([s.id], d)} />)}
+      {found.map(s => <StudentCard key={s.id} s={s} fullName={full(s)} onEdit={() => setEditing(s.id)} step={step} picked={picked.has(s.id)} onPick={() => toggle(s.id)} onScore={d => score([s.id], d)} />)}
     </ul>
-    {!found.length && <p class="muted">לא נמצא תלמיד בשם ״{query.trim()}״ ב{room.name}. אפשר להוסיף שם מלא לתלמיד בכפתור העריכה שלו.</p>}
-    {edited && <EditStudent key={edited.id} student={edited} fullName={fullNames.names[edited.id] ?? ''} onClose={() => setEditing(null)}
+    {!found.length && <p class="muted">לא נמצא תלמיד בשם ״{query.trim()}״ ב{room.name}. אפשר לתקן שם מלא בכפתור העריכה של התלמיד.</p>}
+    {edited && <EditStudent key={edited.id} student={edited} fullName={full(edited)} onClose={() => setEditing(null)}
       onSave={async (name, fullName) => {
         if (name !== edited.name && !await send({ type: 'renameStudent', classId: room.id, studentId: edited.id, name })) return false
         fullNames.save({ [edited.id]: fullName })
@@ -234,13 +235,13 @@ function Step({ step, send }: { step: number; send: Send }) {
   </label>
 }
 
-function StudentCard({ s, fullName, step, picked, onEdit, onPick, onScore }: { s: Student; fullName: string | undefined; step: number; picked: boolean; onEdit: () => void; onPick: () => void; onScore: (d: number) => void }) {
+function StudentCard({ s, fullName, step, picked, onEdit, onPick, onScore }: { s: Student; fullName: string; step: number; picked: boolean; onEdit: () => void; onPick: () => void; onScore: (d: number) => void }) {
   return <li class={picked ? 'picked' : ''}>
-    <button class="edit" aria-label={`עריכת השם: ${s.name}`} title="עריכת השם" onClick={onEdit}>
+    <button class="edit" aria-label={`עריכת השם: ${fullName}`} title="עריכת השם" onClick={onEdit}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z" /></svg>
     </button>
-    <button class="name" aria-pressed={picked} onClick={onPick}><span>{s.name}{fullName && fullName !== s.name && <small>{fullName}</small>}</span><b dir="ltr" class={s.points < 0 ? 'neg' : ''}>{signed(s.points)}</b></button>
-    <button class="minus" aria-label={`הורדת ${step} נקודות: ${s.name}`} onClick={() => onScore(-step)} dir="ltr">−{step}</button>
-    <button class="plus" aria-label={`הוספת ${step} נקודות: ${s.name}`} onClick={() => onScore(step)} dir="ltr">+{step}</button>
+    <button class="name" aria-pressed={picked} onClick={onPick}><span>{fullName}{fullName !== s.name && <small>על המקרן: {s.name}</small>}</span><b dir="ltr" class={s.points < 0 ? 'neg' : ''}>{signed(s.points)}</b></button>
+    <button class="minus" aria-label={`הורדת ${step} נקודות: ${fullName}`} onClick={() => onScore(-step)} dir="ltr">−{step}</button>
+    <button class="plus" aria-label={`הוספת ${step} נקודות: ${fullName}`} onClick={() => onScore(step)} dir="ltr">+{step}</button>
   </li>
 }

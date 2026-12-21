@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { ClassRoom, DateRange } from '../shared/types'
+import type { ClassRoom, DateRange, Student } from '../shared/types'
 import type { Send } from './App'
-import type { FullNameStore } from './fullNames'
-import { PhotoImport } from './PhotoImport'
+import { fullNameOf, type FullNameStore } from './fullNames'
+import { Import } from './Import'
 
 type Tab = 'students' | 'projector' | 'reset' | 'vacations'
 const TABS: [Tab, string][] = [['students', 'תלמידים'], ['projector', 'חיבור המקרן'], ['reset', 'איפוס וארכיון'], ['vacations', 'חופשות']]
@@ -36,26 +36,22 @@ function NameField({ value, label, onSave }: { value: string; label: string; onS
 }
 
 function Students({ room, send, fullNames, onDeleted }: { room: ClassRoom; send: Send; fullNames: FullNameStore; onDeleted: () => void }) {
-  const [names, setNames] = useState('')
-  const add = async (e: Event) => {
-    e.preventDefault()
-    if (await send({ type: 'addStudents', classId: room.id, names: names.split(/[\n,;\t]/) })) setNames('')
+  const sorted = [...room.students].sort((a, b) => fullNameOf(fullNames.names, a).localeCompare(fullNameOf(fullNames.names, b), 'he'))
+  const rename = async (s: Student, name: string) => {
+    const original = fullNameOf(fullNames.names, s)
+    const next = await send({ type: 'renameStudent', classId: room.id, studentId: s.id, name })
+    if (next) fullNames.save({ [s.id]: original })
+    return next
   }
-  const sorted = [...room.students].sort((a, b) => a.name.localeCompare(b.name, 'he'))
   return <section>
-    <PhotoImport room={room} send={send} fullNames={fullNames} />
-    <form onSubmit={add}>
-      <label>הוספת תלמידים, שם בכל שורה
-        <textarea rows={4} value={names} onInput={e => setNames(e.currentTarget.value)} />
-      </label>
-      <p class="muted">השמות נשמרים בענן ומוקרנים בכיתה. מספיק שם פרטי, ואות ראשונה של המשפחה אם יש שניים.</p>
-      <button class="primary" disabled={!names.trim()}>הוספה לכיתה</button>
-    </form>
+    <Import room={room} send={send} fullNames={fullNames} />
+    {sorted.length > 0 && <p class="cols muted"><span>שם מלא</span><span>שם תצוגה, על המקרן</span></p>}
     <ul class="edit-list">
       {sorted.map(s => <li key={s.id}>
-        <NameField value={s.name} label="שם תצוגה" onSave={name => send({ type: 'renameStudent', classId: room.id, studentId: s.id, name })} />
+        <NameField value={fullNameOf(fullNames.names, s)} label="שם מלא" onSave={async name => { fullNames.save({ [s.id]: name }); return true }} />
+        <NameField value={s.name} label={`שם תצוגה: ${fullNameOf(fullNames.names, s)}`} onSave={name => rename(s, name)} />
         <button class="danger" onClick={async () => {
-          if (!confirm(`להסיר את ${s.name} מהכיתה? הנקודות יימחקו.`)) return
+          if (!confirm(`להסיר את ${fullNameOf(fullNames.names, s)} מהכיתה? הנקודות יימחקו.`)) return
           const next = await send({ type: 'deleteStudent', classId: room.id, studentId: s.id })
           if (next) fullNames.prune(next)
         }}>הסרה</button>

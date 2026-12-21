@@ -6,6 +6,9 @@ import type { TeacherState } from '../shared/types'
 export type FullNames = Readonly<Record<string, string>>
 const KEY = 'fullNames'
 
+/** The student's real name. Without a stored one, the display name is the name that was typed. */
+export const fullNameOf = (names: FullNames, student: { id: string; name: string }) => names[student.id] ?? student.name
+
 const words = (text: string) => text.replace(/['"׳״]/g, '').split(/[\s\-־]+/).filter(Boolean)
 
 /** Every word of the search must begin a word of the display name or of the full name. */

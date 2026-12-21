@@ -45,6 +45,30 @@ function column(cell: Cell, heads: readonly Cell[]): number {
   return heads.reduce((best, h, i) => (distance(h) < distance(heads[best]!) ? i : best), 0)
 }
 
+/** Do the lines open with the first name? Judged by common first names; ties go to `fallback`. */
+function firstNameLeads(edges: readonly { start: string; end: string }[], fallback: boolean): boolean {
+  const known = (side: 'start' | 'end') => edges.filter(e => FIRST_NAMES.has(e[side])).length
+  const difference = known('start') - known('end')
+  return difference ? difference > 0 : fallback
+}
+
+/** How many words the leading part of a single run of words takes. */
+const leading = (words: readonly string[], firstLeads: boolean) =>
+  !firstLeads && words.length > 2 && SURNAME_PREFIXES.has(words[0]!) ? 2 : 1
+
+/** Names typed or pasted by the teacher. Nothing is filtered out. */
+export function parseTyped(text: string): RosterRow[] {
+  const lines = text.split(/[\n,;]/).map(l => l.trim()).filter(Boolean)
+    .map(l => l.split('\t').map(c => c.split(/\s+/).filter(Boolean)).filter(c => c.length))
+  const firstLeads = firstNameLeads(lines.map(l => l.flat()).filter(w => w.length > 1).map(w => ({ start: w[0]!, end: w.at(-1)! })), true)
+  return lines.map(line => {
+    const words = line.flat()
+    const split = line.length > 1 ? line[0]!.length : leading(words, firstLeads)
+    const [a, b] = [words.slice(0, split).join(' '), words.slice(split).join(' ')]
+    return { first: firstLeads || !b ? a : b, last: firstLeads || !b ? b : a, unsure: false }
+  })
+}
+
 export function parseRoster(lines: readonly (readonly Word[])[]): RosterRow[] {
   const table = lines.map(cells)
   const at = table.findIndex(headers)
@@ -60,13 +84,12 @@ export function parseRoster(lines: readonly (readonly Word[])[]): RosterRow[] {
   // No headers: each row is two cells, or one cell holding the whole name.
   const names = table.map(line => line.map(keep).filter(c => c.words.length)).filter(line => line.flatMap(c => c.words).length > 1)
   const edges = names.map(line => ({ start: line[0]!.words[0]!.text, end: (line[1] ?? line[0]!).words.at(-1)!.text }))
-  const known = (side: 'start' | 'end') => edges.filter(e => FIRST_NAMES.has(e[side])).length
-  const firstLeads = known('start') > known('end')
+  const firstLeads = firstNameLeads(edges, false)
 
   return names.map(line => {
     let [a, b] = [line[0]!.words, line[1]?.words ?? []]
     if (!b.length) {
-      const split = !firstLeads && a.length > 2 && SURNAME_PREFIXES.has(a[0]!.text) ? 2 : 1
+      const split = leading(a.map(w => w.text), firstLeads)
       ;[a, b] = [a.slice(0, split), a.slice(split)]
     }
     return firstLeads ? row(a, b) : row(b, a)
