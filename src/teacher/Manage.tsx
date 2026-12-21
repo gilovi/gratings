@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ClassRoom, DateRange, Student } from '../shared/types'
 import type { Send } from './App'
 import { fullNameOf, type FullNameStore } from './fullNames'
+import { GuardSettings } from './GuardSettings'
 import { Import } from './Import'
+import type { Guard } from './useGuard'
 
-type Tab = 'students' | 'projector' | 'reset' | 'vacations'
-const TABS: [Tab, string][] = [['students', 'תלמידים'], ['projector', 'חיבור המקרן'], ['reset', 'איפוס וארכיון'], ['vacations', 'חופשות']]
+type Tab = 'students' | 'projector' | 'reset' | 'vacations' | 'guard'
+const TABS: [Tab, string][] = [['students', 'תלמידים'], ['projector', 'חיבור המקרן'], ['reset', 'איפוס וארכיון'], ['vacations', 'חופשות'], ['guard', 'הגנה']]
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('he-IL')
 
-export function Manage({ room, vacations, send, fullNames, onClose }: { room: ClassRoom; vacations: DateRange[]; send: Send; fullNames: FullNameStore; onClose: () => void }) {
+export function Manage({ room, vacations, send, fullNames, guard, onClose }: { room: ClassRoom; vacations: DateRange[]; send: Send; fullNames: FullNameStore; guard: Guard; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [tab, setTab] = useState<Tab>('students')
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -22,6 +24,7 @@ export function Manage({ room, vacations, send, fullNames, onClose }: { room: Cl
     {tab === 'students' && <Students room={room} send={send} fullNames={fullNames} onDeleted={() => dialog.current?.close()} />}
     {tab === 'projector' && <Projector room={room} send={send} />}
     {tab === 'reset' && <Reset room={room} send={send} />}
+    {tab === 'guard' && <GuardSettings guard={guard} />}
     {tab === 'vacations' && <Vacations vacations={vacations} send={send} />}
   </dialog>
 }

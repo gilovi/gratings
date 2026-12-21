@@ -6,6 +6,7 @@ import type { ClassRoom, Command, Student, TeacherState, View } from '../shared/
 import { EditStudent } from './EditStudent'
 import { fullNameOf, matches, useFullNames, type FullNameStore } from './fullNames'
 import { Manage } from './Manage'
+import { useGuard } from './useGuard'
 
 /** Resolves to the new state, or false when the command was not saved. */
 export type Send = (command: Command) => Promise<TeacherState | false>
@@ -109,10 +110,11 @@ function AddClass({ send, onAdded }: { send: Send; onAdded?: () => void }) {
   </form>
 }
 
-function Board({ state, send, online, onLogout }: { state: TeacherState; send: Send; online: boolean; onLogout: () => void }) {
+function Board({ state, send: sendNow, online, onLogout }: { state: TeacherState; send: Send; online: boolean; onLogout: () => void }) {
   const [classId, setClassId] = useState(() => localStorage.getItem('classId') ?? '')
   const [adding, setAdding] = useState(false)
   const [managing, setManaging] = useState(false)
+  const { guard, send, screen } = useGuard(state, sendNow)
   const fullNames = useFullNames()
   const [today, setToday] = useState(todayInIsrael)
   useEffect(() => {
@@ -152,7 +154,8 @@ function Board({ state, send, online, onLogout }: { state: TeacherState; send: S
       <AddClass send={send} />
     </section>}
     {room && <Room key={room.id} room={room} step={state.settings.step} send={send} fullNames={fullNames} onManage={() => setManaging(true)} />}
-    {room && managing && <Manage room={room} vacations={state.settings.vacations} send={send} fullNames={fullNames} onClose={() => setManaging(false)} />}
+    {room && managing && <Manage room={room} vacations={state.settings.vacations} send={send} fullNames={fullNames} guard={guard} onClose={() => setManaging(false)} />}
+    {screen}
   </>
 }
 
