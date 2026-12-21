@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ClassRoom, DateRange } from '../shared/types'
 import type { Send } from './App'
+import type { FullNameStore } from './fullNames'
 import { PhotoImport } from './PhotoImport'
 
 type Tab = 'students' | 'projector' | 'reset' | 'vacations'
 const TABS: [Tab, string][] = [['students', 'תלמידים'], ['projector', 'חיבור המקרן'], ['reset', 'איפוס וארכיון'], ['vacations', 'חופשות']]
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('he-IL')
 
-export function Manage({ room, vacations, send, onClose }: { room: ClassRoom; vacations: DateRange[]; send: Send; onClose: () => void }) {
+export function Manage({ room, vacations, send, fullNames, onClose }: { room: ClassRoom; vacations: DateRange[]; send: Send; fullNames: FullNameStore; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [tab, setTab] = useState<Tab>('students')
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -18,7 +19,7 @@ export function Manage({ room, vacations, send, onClose }: { room: ClassRoom; va
       <button onClick={() => dialog.current?.close()}>סגירה</button>
     </div>
     <nav>{TABS.map(([id, label]) => <button key={id} class="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}</button>)}</nav>
-    {tab === 'students' && <Students room={room} send={send} onDeleted={() => dialog.current?.close()} />}
+    {tab === 'students' && <Students room={room} send={send} fullNames={fullNames} onDeleted={() => dialog.current?.close()} />}
     {tab === 'projector' && <Projector room={room} send={send} />}
     {tab === 'reset' && <Reset room={room} send={send} />}
     {tab === 'vacations' && <Vacations vacations={vacations} send={send} />}
@@ -26,7 +27,7 @@ export function Manage({ room, vacations, send, onClose }: { room: ClassRoom; va
 }
 
 /** A name that saves when the field is left. */
-function NameField({ value, label, onSave }: { value: string; label: string; onSave: (name: string) => Promise<boolean> }) {
+function NameField({ value, label, onSave }: { value: string; label: string; onSave: (name: string) => Promise<unknown> }) {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   return <input aria-label={label} value={text} onInput={e => setText(e.currentTarget.value)}
@@ -34,7 +35,7 @@ function NameField({ value, label, onSave }: { value: string; label: string; onS
     onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
 }
 
-function Students({ room, send, onDeleted }: { room: ClassRoom; send: Send; onDeleted: () => void }) {
+function Students({ room, send, fullNames, onDeleted }: { room: ClassRoom; send: Send; fullNames: FullNameStore; onDeleted: () => void }) {
   const [names, setNames] = useState('')
   const add = async (e: Event) => {
     e.preventDefault()
@@ -42,7 +43,7 @@ function Students({ room, send, onDeleted }: { room: ClassRoom; send: Send; onDe
   }
   const sorted = [...room.students].sort((a, b) => a.name.localeCompare(b.name, 'he'))
   return <section>
-    <PhotoImport room={room} send={send} />
+    <PhotoImport room={room} send={send} fullNames={fullNames} />
     <form onSubmit={add}>
       <label>הוספת תלמידים, שם בכל שורה
         <textarea rows={4} value={names} onInput={e => setNames(e.currentTarget.value)} />
@@ -52,15 +53,23 @@ function Students({ room, send, onDeleted }: { room: ClassRoom; send: Send; onDe
     </form>
     <ul class="edit-list">
       {sorted.map(s => <li key={s.id}>
-        <NameField value={s.name} label="שם התלמיד" onSave={name => send({ type: 'renameStudent', classId: room.id, studentId: s.id, name })} />
-        <button class="danger" onClick={() => confirm(`להסיר את ${s.name} מהכיתה? הנקודות יימחקו.`) && send({ type: 'deleteStudent', classId: room.id, studentId: s.id })}>הסרה</button>
+        <NameField value={s.name} label="שם תצוגה" onSave={name => send({ type: 'renameStudent', classId: room.id, studentId: s.id, name })} />
+        <button class="danger" onClick={async () => {
+          if (!confirm(`להסיר את ${s.name} מהכיתה? הנקודות יימחקו.`)) return
+          const next = await send({ type: 'deleteStudent', classId: room.id, studentId: s.id })
+          if (next) fullNames.prune(next)
+        }}>הסרה</button>
       </li>)}
     </ul>
     <h3>הכיתה</h3>
     <div class="inline">
       <NameField value={room.name} label="שם הכיתה" onSave={name => send({ type: 'renameClass', classId: room.id, name })} />
       <button class="danger" onClick={async () => {
-        if (confirm(`למחוק את ${room.name} עם כל התלמידים, הנקודות והארכיון? אי אפשר לבטל.`)) { onDeleted(); await send({ type: 'deleteClass', classId: room.id }) }
+        if (confirm(`למחוק את ${room.name} עם כל התלמידים, הנקודות והארכיון? אי אפשר לבטל.`)) {
+          onDeleted()
+          const next = await send({ type: 'deleteClass', classId: room.id })
+          if (next) fullNames.prune(next)
+        }
       }}>מחיקת הכיתה</button>
     </div>
   </section>

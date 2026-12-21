@@ -87,3 +87,11 @@ dialog .file { display: inline-block; margin-inline-end: 10px; position: relativ
 .review th { text-align: start; color: var(--muted); font-weight: 500; }
 .review td { padding-inline-end: 6px; } .review td input { width: 100%; }
 .review .unsure input { border-color: var(--minus); background: var(--minus-bg); }
+
+.search { width: 190px; }
+.students .edit { padding: 0 7px; border-color: transparent; background: none; color: var(--muted); display: grid; place-items: center; }
+.students .edit:hover { color: var(--accent); }
+.students .edit + .name { padding-inline-start: 0; text-align: start; }
+.name small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+dialog.small { width: min(400px, 100vw - 24px); height: fit-content; }
+dialog.small label { width: 100%; } dialog.small p { margin: -4px 0 8px; font-size: 14px; }

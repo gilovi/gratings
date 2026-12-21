@@ -3,9 +3,12 @@ import { connectLive, wsUrl } from '../shared/live'
 import { reminderFor, todayInIsrael } from '../shared/reminder'
 import { ranked } from '../shared/ranking'
 import type { ClassRoom, Command, Student, TeacherState, View } from '../shared/types'
+import { EditStudent } from './EditStudent'
+import { matches, useFullNames, type FullNameStore } from './fullNames'
 import { Manage } from './Manage'
 
-export type Send = (command: Command) => Promise<boolean>
+/** Resolves to the new state, or false when the command was not saved. */
+export type Send = (command: Command) => Promise<TeacherState | false>
 
 const VIEW_LABELS: [View, string][] = [['both', '5 ראשונים ואחרונים'], ['all', 'כולם'], ['top', '5 ראשונים'], ['bottom', '5 אחרונים']]
 const signed = (n: number) => (n < 0 ? `−${-n}` : `${n}`)
@@ -50,7 +53,7 @@ export function App() {
     try {
       const res = await post('/api/command', command)
       const body = await res.json() as TeacherState & { error?: string }
-      if (res.ok) { accept(body); setOnline(true); setError(''); return true }
+      if (res.ok) { accept(body); setOnline(true); setError(''); return body }
       if (res.status === 401) { setState(null); setAuth('out') }
       setError(body.error ?? 'הפעולה לא נשמרה')
     } catch {
@@ -110,6 +113,7 @@ function Board({ state, send, online, onLogout }: { state: TeacherState; send: S
   const [classId, setClassId] = useState(() => localStorage.getItem('classId') ?? '')
   const [adding, setAdding] = useState(false)
   const [managing, setManaging] = useState(false)
+  const fullNames = useFullNames()
   const [today, setToday] = useState(todayInIsrael)
   useEffect(() => {
     const t = setInterval(() => setToday(todayInIsrael()), 60_000)
@@ -147,17 +151,21 @@ function Board({ state, send, online, onLogout }: { state: TeacherState; send: S
       {!room && <><h1>נתחיל מכיתה ראשונה</h1><p>אחרי שתוסיף כיתה תוכל להדביק את רשימת התלמידים.</p></>}
       <AddClass send={send} />
     </section>}
-    {room && <Room key={room.id} room={room} step={state.settings.step} send={send} onManage={() => setManaging(true)} />}
-    {room && managing && <Manage room={room} vacations={state.settings.vacations} send={send} onClose={() => setManaging(false)} />}
+    {room && <Room key={room.id} room={room} step={state.settings.step} send={send} fullNames={fullNames} onManage={() => setManaging(true)} />}
+    {room && managing && <Manage room={room} vacations={state.settings.vacations} send={send} fullNames={fullNames} onClose={() => setManaging(false)} />}
   </>
 }
 
-function Room({ room, step, send, onManage }: { room: ClassRoom; step: number; send: Send; onManage: () => void }) {
+function Room({ room, step, send, fullNames, onManage }: { room: ClassRoom; step: number; send: Send; fullNames: FullNameStore; onManage: () => void }) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [byRank, setByRank] = useState(false)
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
   const order = ranked(room.students)
   const students = byRank ? order : [...order].sort((a, b) => a.name.localeCompare(b.name, 'he'))
   const chosen = students.filter(s => picked.has(s.id)).map(s => s.id)
+  const found = students.filter(s => matches(query, s.name, fullNames.names[s.id]))
+  const edited = room.students.find(s => s.id === editing)
   const last = room.undo.at(-1)
 
   const score = (studentIds: string[], delta: number) => send({ type: 'addPoints', classId: room.id, studentIds, delta })
@@ -171,6 +179,8 @@ function Room({ room, step, send, onManage }: { room: ClassRoom; step: number; s
 
   return <main>
     <div class="tools">
+      <input type="search" class="search" placeholder="חיפוש תלמיד" aria-label="חיפוש תלמיד לפי שם תצוגה או שם מלא" value={query}
+        onInput={e => setQuery(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Escape') setQuery('') }} />
       <Step step={step} send={send} />
       <label>על המקרן
         <select value={room.view} onChange={e => send({ type: 'setView', classId: room.id, view: e.currentTarget.value as View })}>
@@ -185,8 +195,15 @@ function Room({ room, step, send, onManage }: { room: ClassRoom; step: number; s
       <button class="undo" disabled={!last} onClick={() => send({ type: 'undo', classId: room.id })}>{last ? `ביטול: ${last.label}` : 'אין מה לבטל'}</button>
     </div>
     <ul class="students">
-      {students.map(s => <StudentCard key={s.id} s={s} step={step} picked={picked.has(s.id)} onPick={() => toggle(s.id)} onScore={d => score([s.id], d)} />)}
+      {found.map(s => <StudentCard key={s.id} s={s} fullName={query.trim() ? fullNames.names[s.id] : undefined} onEdit={() => setEditing(s.id)} step={step} picked={picked.has(s.id)} onPick={() => toggle(s.id)} onScore={d => score([s.id], d)} />)}
     </ul>
+    {!found.length && <p class="muted">לא נמצא תלמיד בשם ״{query.trim()}״ ב{room.name}. אפשר להוסיף שם מלא לתלמיד בכפתור העריכה שלו.</p>}
+    {edited && <EditStudent key={edited.id} student={edited} fullName={fullNames.names[edited.id] ?? ''} onClose={() => setEditing(null)}
+      onSave={async (name, fullName) => {
+        if (name !== edited.name && !await send({ type: 'renameStudent', classId: room.id, studentId: edited.id, name })) return false
+        fullNames.save({ [edited.id]: fullName })
+        return true
+      }} />}
     <div class={chosen.length ? 'group active' : 'group'}>
       <button onClick={() => setPicked(chosen.length === students.length ? new Set() : new Set(students.map(s => s.id)))}>
         {chosen.length === students.length ? 'ניקוי הסימון' : 'סימון כל הכיתה'}
@@ -217,9 +234,12 @@ function Step({ step, send }: { step: number; send: Send }) {
   </label>
 }
 
-function StudentCard({ s, step, picked, onPick, onScore }: { s: Student; step: number; picked: boolean; onPick: () => void; onScore: (d: number) => void }) {
+function StudentCard({ s, fullName, step, picked, onEdit, onPick, onScore }: { s: Student; fullName: string | undefined; step: number; picked: boolean; onEdit: () => void; onPick: () => void; onScore: (d: number) => void }) {
   return <li class={picked ? 'picked' : ''}>
-    <button class="name" aria-pressed={picked} onClick={onPick}><span>{s.name}</span><b dir="ltr" class={s.points < 0 ? 'neg' : ''}>{signed(s.points)}</b></button>
+    <button class="edit" aria-label={`עריכת השם: ${s.name}`} title="עריכת השם" onClick={onEdit}>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z" /></svg>
+    </button>
+    <button class="name" aria-pressed={picked} onClick={onPick}><span>{s.name}{fullName && fullName !== s.name && <small>{fullName}</small>}</span><b dir="ltr" class={s.points < 0 ? 'neg' : ''}>{signed(s.points)}</b></button>
     <button class="minus" aria-label={`הורדת ${step} נקודות: ${s.name}`} onClick={() => onScore(-step)} dir="ltr">−{step}</button>
     <button class="plus" aria-label={`הוספת ${step} נקודות: ${s.name}`} onClick={() => onScore(step)} dir="ltr">+{step}</button>
   </li>
