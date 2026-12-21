@@ -36,7 +36,7 @@ function NameField({ value, label, onSave }: { value: string; label: string; onS
 }
 
 function Students({ room, send, fullNames, onDeleted }: { room: ClassRoom; send: Send; fullNames: FullNameStore; onDeleted: () => void }) {
-  const sorted = [...room.students].sort((a, b) => fullNameOf(fullNames.names, a).localeCompare(fullNameOf(fullNames.names, b), 'he'))
+  const sorted = [...room.students].sort((a, b) => a.name.localeCompare(b.name, 'he'))
   const rename = async (s: Student, name: string) => {
     const original = fullNameOf(fullNames.names, s)
     const next = await send({ type: 'renameStudent', classId: room.id, studentId: s.id, name })
@@ -45,11 +45,11 @@ function Students({ room, send, fullNames, onDeleted }: { room: ClassRoom; send:
   }
   return <section>
     <Import room={room} send={send} fullNames={fullNames} />
-    {sorted.length > 0 && <p class="cols muted"><span>שם מלא</span><span>שם תצוגה, על המקרן</span></p>}
+    {sorted.length > 0 && <p class="cols muted"><span>שם תצוגה</span><span>שם מלא, לחיפוש</span></p>}
     <ul class="edit-list">
       {sorted.map(s => <li key={s.id}>
-        <NameField value={fullNameOf(fullNames.names, s)} label="שם מלא" onSave={async name => { fullNames.save({ [s.id]: name }); return true }} />
         <NameField value={s.name} label={`שם תצוגה: ${fullNameOf(fullNames.names, s)}`} onSave={name => rename(s, name)} />
+        <NameField value={fullNameOf(fullNames.names, s)} label="שם מלא" onSave={async name => { fullNames.save({ [s.id]: name }); return true }} />
         <button class="danger" onClick={async () => {
           if (!confirm(`להסיר את ${fullNameOf(fullNames.names, s)} מהכיתה? הנקודות יימחקו.`)) return
           const next = await send({ type: 'deleteStudent', classId: room.id, studentId: s.id })

@@ -69,7 +69,7 @@ export function Import({ room, send, fullNames }: { room: ClassRoom; send: Send;
     {problem && <p class="error" role="alert">{problem}</p>}
     {rows && <div class="review">
       <h3>{photo ? `זוהו ${rows.length} תלמידים. כדאי להשוות לצילום לפני ההוספה.` : `${rows.length} תלמידים. כדאי לבדוק את השמות לפני ההוספה.`}</h3>
-      <p class="muted">השם הפרטי והמשפחה הם השם המלא, ואפשר לתקן אותם כאן. שם התצוגה נקבע מהם, ומופיע רק על המקרן.</p>
+      <p class="muted">השם הפרטי והמשפחה הם השם המלא, ואפשר לתקן אותם כאן. שם התצוגה נקבע מהם, והוא מה שרואים אצלך ועל המקרן.</p>
       {unsure > 0 && <p class="error">{unsure === 1 ? 'שורה אחת מסומנת באדום, כי הזיהוי בה לא ודאי.' : `${unsure} שורות מסומנות באדום, כי הזיהוי בהן לא ודאי.`}</p>}
       {room.students.length > 0 && <p>בכיתה כבר יש {room.students.length} תלמידים. הרשימה תתווסף אליהם, אז הסר שורות של מי שכבר רשום.</p>}
       {knownCount > 0 && <p><button onClick={() => { fullNames.save(known); close() }}>רק לשמור שמות מלאים ל-{knownCount} תלמידים שכבר בכיתה</button></p>}
