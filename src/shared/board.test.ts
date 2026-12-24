@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { addBaseline, apply, CommandError, emptyState, parseCommand, toDisplay, todayOf } from './board'
+import { addBaseline, apply, CommandError, emptyState, parseCommand, scoreChanges, toDisplay, todayOf } from './board'
 import type { Command, TeacherState } from './types'
 
 let n = 0
@@ -200,5 +200,34 @@ describe('points given today', () => {
     give('אבי', 5)
     expect(JSON.stringify(toDisplay(state, room()))).not.toContain('gained')
     expect(toDisplay(state, room())).not.toHaveProperty('today')
+  })
+})
+
+describe('scoreChanges, for the permanent daily history', () => {
+  let time: string
+  const now = () => ({ ...env, now: () => time })
+  const at = (c: Command) => { const changes = scoreChanges(state, c, now()); state = apply(state, c, now()); return changes }
+  const give = (delta: number, ...names: string[]): Command => ({ type: 'addPoints', classId: room().id, studentIds: names.map(idOf), delta })
+  beforeEach(() => { time = '2026-12-20T08:00:00.000Z' })
+
+  it('has one line for each student who was scored', () => {
+    expect(at(give(5, 'אבי', 'בני', 'אבי'))).toEqual([
+      { day: '2026-12-20', studentId: idOf('אבי'), gained: 5, lost: 0 },
+      { day: '2026-12-20', studentId: idOf('בני'), gained: 5, lost: 0 },
+    ])
+    expect(at(give(-5, 'גיל'))).toEqual([{ day: '2026-12-20', studentId: idOf('גיל'), gained: 0, lost: 5 }])
+  })
+  it('corrects the original day when an action is undone later', () => {
+    at(give(5, 'אבי'))
+    at(give(-10, 'בני'))
+    time = '2026-12-21T08:00:00.000Z'
+    expect(at({ type: 'undo', classId: room().id })).toMatchObject([{ day: '2026-12-20', studentId: idOf('בני'), gained: 0, lost: -10 }])
+    expect(at({ type: 'undo', classId: room().id })).toMatchObject([{ day: '2026-12-20', studentId: idOf('אבי'), gained: -5, lost: 0 }])
+  })
+  it('ignores a reset, its undo, and everything that is not points', () => {
+    at(give(5, 'אבי'))
+    expect(at({ type: 'reset', classId: room().id })).toEqual([])
+    expect(at({ type: 'undo', classId: room().id })).toEqual([])
+    expect(at({ type: 'setStep', step: 3 })).toEqual([])
   })
 })

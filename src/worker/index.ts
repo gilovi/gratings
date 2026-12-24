@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
-import { addBaseline, apply, CommandError, emptyState, parseCommand, toDisplay, type Env as BoardEnv } from '../shared/board'
-import type { ClassRoom, Settings, TeacherState } from '../shared/types'
+import { addBaseline, apply, CommandError, emptyState, parseCommand, scoreChanges, toDisplay, type Env as BoardEnv } from '../shared/board'
+import type { ClassRoom, ScoreChange, Settings, TeacherState } from '../shared/types'
 
 interface Env { BOARD: DurableObjectNamespace<Board>; TEACHER_CODE?: string }
 type Client = { role: 'teacher'; session: string } | { role: 'display'; code: string } | { role: 'pending' }
@@ -45,6 +45,10 @@ export class Board extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
+    // Kept for good, outside the live state, for statistics.
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS daily (
+      day TEXT NOT NULL, class_id TEXT NOT NULL, student_id TEXT NOT NULL, gained INTEGER NOT NULL, lost INTEGER NOT NULL,
+      PRIMARY KEY (class_id, student_id, day)) WITHOUT ROWID`)
     void ctx.blockConcurrencyWhile(async () => {
       const meta = await ctx.storage.get<{ version: number; settings: Settings; order: string[] }>('meta')
       if (!meta) return
@@ -82,6 +86,7 @@ export class Board extends DurableObject<Env> {
 
     if (!session) return fail('צריך להתחבר', 401)
     if (route === 'GET /api/teacher') return json(this.state)
+    if (route === 'GET /api/history') return json(this.history())
     if (route === 'POST /api/logout') {
       await this.ctx.storage.delete(`session:${session}`)
       for (const ws of this.ctx.getWebSockets()) {
@@ -94,7 +99,12 @@ export class Board extends DurableObject<Env> {
       const body = await request.json().catch(() => null)
       const before = this.state
       try {
-        this.state = this.save(apply(this.state, parseCommand(body), boardEnv))
+        const command = parseCommand(body)
+        // One moment for both, so midnight cannot fall between them.
+        const now = boardEnv.now()
+        const env = { ...boardEnv, now: () => now }
+        const next = apply(this.state, command, env)
+        this.state = this.save(next, 'classId' in command ? command.classId : '', scoreChanges(this.state, command, env))
       } catch (e) {
         if (e instanceof CommandError) return fail(e.message, 400)
         throw e
@@ -149,15 +159,27 @@ export class Board extends DurableObject<Env> {
     return expires && expires > Date.now() ? id : null
   }
 
-  private save(next: TeacherState): TeacherState {
+  private save(next: TeacherState, classId: string, changes: ScoreChange[]): TeacherState {
     const entries: Record<string, unknown> = { meta: { version: next.version, settings: next.settings, order: next.classes.map(c => c.id) } }
     for (const room of next.classes) entries[`class:${room.id}`] = room
     const removed = this.state.classes.filter(c => !next.classes.some(n => n.id === c.id)).map(c => `class:${c.id}`)
     this.ctx.storage.transactionSync(() => {
       for (const key of removed) this.ctx.storage.kv.delete(key)
       for (const [key, value] of Object.entries(entries)) this.ctx.storage.kv.put(key, value)
+      for (const c of changes) {
+        this.ctx.storage.sql.exec(`INSERT INTO daily VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT DO UPDATE SET gained = gained + excluded.gained, lost = lost + excluded.lost`, c.day, classId, c.studentId, c.gained, c.lost)
+      }
     })
     return next
+  }
+
+  /** Every student's points for every day. Deleted students stay in it, without a name. */
+  private history() {
+    const names = new Map(this.state.classes.flatMap(c => c.students.map(s => [s.id, s.name] as const)))
+    return this.ctx.storage.sql.exec<{ day: string; class_id: string; student_id: string; gained: number; lost: number }>(
+      'SELECT * FROM daily WHERE gained <> 0 OR lost <> 0 ORDER BY day, class_id, student_id').toArray()
+      .map(r => ({ day: r.day, classId: r.class_id, studentId: r.student_id, name: names.get(r.student_id) ?? null, gained: r.gained, lost: r.lost }))
   }
 
   private roomByCode(code: string): ClassRoom | undefined {

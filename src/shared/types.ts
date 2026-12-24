@@ -8,6 +8,8 @@ export interface Archive { id: string; at: string; rows: { name: string; points:
 export interface UndoEntry { label: string; deltas: Record<string, number>; base?: number; archiveId?: string; /** The day points were given. */ day?: string }
 
 export interface DayScore { gained: number; lost: number }
+/** An amount to add to one student's record of one day; negative when an action is taken back. */
+export interface ScoreChange extends DayScore { day: string; studentId: string }
 
 export interface ClassRoom {
   id: string
