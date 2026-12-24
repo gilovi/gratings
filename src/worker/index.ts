@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { addBaseline, apply, cleanName, CommandError, emptyState, parseCommand, scoreChanges, toDisplay, type Env as BoardEnv } from '../shared/board'
 import { BOARD_ID, boardOfCode, cleanCode, CODE_LENGTH, MAIN } from '../shared/boards'
+import { withSchedule } from '../shared/schedule'
 import type { ClassRoom, ScoreChange, Settings, Teacher, TeacherState, TeacherView } from '../shared/types'
 
 interface Env { BOARD: DurableObjectNamespace<Board>; TEACHER_CODE?: string }
@@ -67,7 +68,7 @@ export class Board extends DurableObject<Env> {
       const meta = await ctx.storage.get<{ version: number; settings: Settings; order: string[] }>('meta')
       if (!meta) return
       const rooms = await ctx.storage.list<ClassRoom>({ prefix: 'class:' })
-      this.state = { version: meta.version, settings: meta.settings, classes: meta.order.flatMap(id => {
+      this.state = { version: meta.version, settings: withSchedule(meta.settings), classes: meta.order.flatMap(id => {
         const room = rooms.get(`class:${id}`)
         return room ? [addBaseline(room)] : []
       }) }

@@ -25,8 +25,18 @@ export interface ClassRoom {
   today?: { date: string; scores: Record<string, DayScore> }
 }
 
-export interface DateRange { from: string; to: string }
-export interface Settings { step: number; vacations: DateRange[] }
+export interface DateRange { from: string; to: string; name?: string }
+/** What divides a campaign into parts, each ending with rewards. Weeks are counted from its first day. */
+export type Periods = { kind: 'hebrewMonth' | 'month' | 'none' } | { kind: 'weeks'; weeks: number }
+/** Null dates: from always, or without an end. */
+export interface Campaign { from: string | null; to: string | null; periods: Periods }
+export interface Settings {
+  step: number
+  vacations: DateRange[]
+  campaign: Campaign
+  /** The Hebrew school year whose official vacations were already added. */
+  calendarYear: number
+}
 
 export interface TeacherState { version: number; settings: Settings; classes: ClassRoom[] }
 /** What a teacher's screen gets: also which board it is. */
@@ -51,3 +61,4 @@ export type Command =
   | { type: 'undo'; classId: string }
   | { type: 'setStep'; step: number }
   | { type: 'setVacations'; vacations: DateRange[] }
+  | { type: 'setCampaign'; campaign: Campaign }

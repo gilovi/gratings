@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { ClassRoom, DateRange, Student } from '../shared/types'
+import type { ClassRoom, Settings, Student } from '../shared/types'
 import type { Send } from './App'
 import { fullNameOf, type FullNameStore } from './fullNames'
 import { GuardSettings } from './GuardSettings'
 import { Import } from './Import'
+import { CampaignSettings, day, Vacations } from './Schedule'
 import type { Guard } from './useGuard'
 
-type Tab = 'students' | 'projector' | 'reset' | 'vacations' | 'guard'
-const TABS: [Tab, string][] = [['students', 'תלמידים'], ['projector', 'חיבור המקרן'], ['reset', 'איפוס וארכיון'], ['vacations', 'חופשות'], ['guard', 'הגנה']]
-const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString('he-IL')
+type Tab = 'students' | 'reset' | 'campaign' | 'vacations' | 'guard'
+const TABS: [Tab, string][] = [['students', 'תלמידים'], ['reset', 'איפוס וארכיון'], ['campaign', 'מבצע'], ['vacations', 'חופשות'], ['guard', 'הגנה']]
 
-export function Manage({ room, vacations, send, fullNames, guard, onClose }: { room: ClassRoom; vacations: DateRange[]; send: Send; fullNames: FullNameStore; guard: Guard; onClose: () => void }) {
+export function Manage({ room, settings, today, send, fullNames, guard, onClose }: { room: ClassRoom; settings: Settings; today: string; send: Send; fullNames: FullNameStore; guard: Guard; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [tab, setTab] = useState<Tab>('students')
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -22,10 +22,10 @@ export function Manage({ room, vacations, send, fullNames, guard, onClose }: { r
     </div>
     <nav>{TABS.map(([id, label]) => <button key={id} class="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}</button>)}</nav>
     {tab === 'students' && <Students room={room} send={send} fullNames={fullNames} onDeleted={() => dialog.current?.close()} />}
-    {tab === 'projector' && <Projector room={room} send={send} />}
     {tab === 'reset' && <Reset room={room} send={send} />}
     {tab === 'guard' && <GuardSettings guard={guard} />}
-    {tab === 'vacations' && <Vacations vacations={vacations} send={send} />}
+    {tab === 'campaign' && <CampaignSettings settings={settings} today={today} send={send} />}
+    {tab === 'vacations' && <Vacations vacations={settings.vacations} send={send} />}
   </dialog>
 }
 
@@ -74,24 +74,6 @@ function Students({ room, send, fullNames, onDeleted }: { room: ClassRoom; send:
   </section>
 }
 
-function Projector({ room, send }: { room: ClassRoom; send: Send }) {
-  const [copied, setCopied] = useState(false)
-  const link = `${location.origin}/display#${room.code}`
-  return <section>
-    <ol>
-      <li>במחשב הכיתה פותחים את <b dir="ltr">{location.host}/display</b></li>
-      <li>מקלידים את קוד הכיתה. הוא נשמר במחשב הכיתה, וצריך להקליד אותו פעם אחת.</li>
-    </ol>
-    <p class="code" dir="ltr">{room.code}</p>
-    <div class="inline">
-      <button onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true))}>{copied ? 'הקישור הועתק' : 'העתקת קישור ישיר'}</button>
-      <a class="button" href={link} target="_blank" rel="noreferrer">פתיחת התצוגה כאן</a>
-      <button class="danger" onClick={() => confirm('להחליף קוד? מסך הכיתה יתנתק עד שיוקלד בו הקוד החדש.') && send({ type: 'newCode', classId: room.id })}>החלפת קוד</button>
-    </div>
-    <p class="muted">הקוד מאפשר לצפות בלבד. אי אפשר לשנות איתו נקודות.</p>
-  </section>
-}
-
 function Reset({ room, send }: { room: ClassRoom; send: Send }) {
   return <section>
     <p>האיפוס מחזיר את כל תלמידי {room.name} ל-0. הטבלה הנוכחית נשמרת בארכיון.</p>
@@ -102,28 +84,5 @@ function Reset({ room, send }: { room: ClassRoom; send: Send }) {
       <summary>{day(a.at)}{a.rows[0] && ` · מקום ראשון: ${a.rows[0].name}`}</summary>
       <ol>{a.rows.map((r, i) => <li key={i}>{r.name} <b dir="ltr">{r.points}</b></li>)}</ol>
     </details>)}
-  </section>
-}
-
-function Vacations({ vacations, send }: { vacations: DateRange[]; send: Send }) {
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const add = async (e: Event) => {
-    e.preventDefault()
-    if (await send({ type: 'setVacations', vacations: [...vacations, { from, to: to || from }] })) { setFrom(''); setTo('') }
-  }
-  return <section>
-    <p>תזכורת ראש חודש מדלגת על שישי, שבת וימי החג של תשרי, פסח ושבועות. חופשות אחרות, כמו חנוכה, ערב פסח והקיץ, מוסיפים כאן. הן חלות על כל הכיתות.</p>
-    <form class="inline" onSubmit={add}>
-      <label>מתאריך<input type="date" required value={from} onInput={e => setFrom(e.currentTarget.value)} /></label>
-      <label>עד<input type="date" min={from} value={to} onInput={e => setTo(e.currentTarget.value)} /></label>
-      <button class="primary" disabled={!from}>הוספה</button>
-    </form>
-    <ul class="edit-list">
-      {vacations.map((v, i) => <li key={`${v.from}${v.to}`}>
-        <span>{v.from === v.to ? day(v.from) : `${day(v.from)} עד ${day(v.to)}`}</span>
-        <button class="danger" onClick={() => send({ type: 'setVacations', vacations: vacations.filter((_, j) => j !== i) })}>הסרה</button>
-      </li>)}
-    </ul>
   </section>
 }

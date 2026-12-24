@@ -1,6 +1,7 @@
 import { displayRows, ranked } from './ranking'
 import { todayInIsrael } from './reminder'
-import { VIEWS, type ClassRoom, type Command, type DateRange, type DayScore, type DisplayState, type ScoreChange, type TeacherState, type UndoEntry, type View } from './types'
+import { byDate, MAX_WEEKS, withSchedule } from './schedule'
+import { VIEWS, type Campaign, type ClassRoom, type Command, type DateRange, type DayScore, type DisplayState, type ScoreChange, type TeacherState, type UndoEntry, type View } from './types'
 
 /** A command the teacher can fix; the message is shown as is. */
 export class CommandError extends Error {}
@@ -12,7 +13,7 @@ const MAX_NAME = 40
 const MAX_STUDENTS = 60
 const MAX_POINTS = 1000
 
-export const emptyState = (): TeacherState => ({ version: 0, settings: { step: 5, vacations: [] }, classes: [] })
+export const emptyState = (): TeacherState => ({ version: 0, settings: withSchedule({ step: 5, vacations: [] }), classes: [] })
 
 /** `before` is the class as it was before the last command, so the projector knows who to animate. */
 export function toDisplay(state: TeacherState, room: ClassRoom, before?: ClassRoom): DisplayState {
@@ -66,6 +67,7 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
   next.version++
   if (command.type === 'setStep') { next.settings.step = command.step; return next }
   if (command.type === 'setVacations') { next.settings.vacations = command.vacations; return next }
+  if (command.type === 'setCampaign') { next.settings.campaign = command.campaign; return next }
   if (command.type === 'addClass') {
     next.classes.push({ id: env.newId(), name: command.name, code: env.newCode(), view: 'both', base: 0, students: [], undo: [], archives: [] })
     return next
@@ -159,11 +161,23 @@ function list(v: unknown, max: number): unknown[] {
   return Array.isArray(v) && v.length <= max ? v : bad()
 }
 
+const isDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d))
+
 function range(v: unknown): DateRange {
-  const { from, to } = (v ?? {}) as Record<string, unknown>
-  const valid = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d))
-  if (!valid(from) || !valid(to) || from > to) throw new CommandError('תאריכי החופשה לא תקינים')
-  return { from, to }
+  const { from, to, name } = (v ?? {}) as Record<string, unknown>
+  if (!isDate(from) || !isDate(to) || from > to) throw new CommandError('תאריכי החופשה לא תקינים')
+  return { from, to, ...(name !== undefined && text(name).trim() && { name: cleanName(name) }) }
+}
+
+function campaign(v: unknown): Campaign {
+  const { from, to, periods } = (v ?? {}) as Record<string, unknown>
+  if ((from !== null && !isDate(from)) || (to !== null && !isDate(to)) || (from && to && from > to)) throw new CommandError('תאריכי המבצע לא תקינים')
+  const { kind, weeks } = (periods ?? {}) as Record<string, unknown>
+  if (kind === 'hebrewMonth' || kind === 'month' || kind === 'none') return { from, to, periods: { kind } }
+  if (kind !== 'weeks') return bad()
+  if (typeof weeks !== 'number' || !Number.isInteger(weeks) || weeks < 1 || weeks > MAX_WEEKS) throw new CommandError(`אורך תקופה: 1 עד ${MAX_WEEKS} שבועות`)
+  if (!from) throw new CommandError('כדי לספור שבועות צריך תאריך התחלה')
+  return { from, to, periods: { kind, weeks } }
 }
 
 /** Validates untrusted JSON. */
@@ -188,7 +202,8 @@ export function parseCommand(input: unknown): Command {
       return studentIds.length && delta !== 0 ? { type: c.type, classId: text(c.classId), studentIds, delta } : bad()
     }
     case 'setStep': return { type: c.type, step: integer(c.step, 1) }
-    case 'setVacations': return { type: c.type, vacations: list(c.vacations, 50).map(range).sort((a, b) => a.from.localeCompare(b.from)) }
+    case 'setVacations': return { type: c.type, vacations: list(c.vacations, 50).map(range).sort(byDate) }
+    case 'setCampaign': return { type: c.type, campaign: campaign(c.campaign) }
     default: return bad()
   }
 }

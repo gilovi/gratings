@@ -48,8 +48,9 @@ main { padding: 14px 18px 84px; }
 .step { width: 84px; font-weight: 700; }
 .undo { margin-inline-start: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
-.students { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
-.students li { display: flex; gap: 5px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.students { list-style: none; margin: 0; padding: 0; columns: 290px; column-gap: 8px; }
+/* Columns, so the order runs down each one. Cards keep one height, or students would jump between columns. */
+.students li { break-inside: avoid; margin-bottom: 8px; display: flex; gap: 5px; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .students li.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .students .minus, .students .plus { min-width: 56px; min-height: 46px; padding: 4px 8px; font-size: 18px; }
 .students .minus:active, .students .plus:active { transform: scale(.94); }
@@ -119,9 +120,14 @@ dialog form label.check { display: flex; align-items: center; gap: 8px; }
 .name .day { display: flex; gap: 6px; } .name .day b { font-size: inherit; font-weight: 600; }
 .day .up { color: var(--plus); }
 
+dialog.projector { height: fit-content; }
+.share { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 8px; }
+.vacations form { width: 100%; } .vacations li input[type=date] { flex: none; }
+
 /* Phones: students start as high on the screen as possible. */
 @media (max-width: 600px) {
   header { flex-wrap: wrap; gap: 6px 8px; padding: 8px 12px; }
+  header button { padding-inline: 9px; }
   header nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; }
   header .status { margin-inline-end: auto; }
   main { padding: 10px 12px 84px; }

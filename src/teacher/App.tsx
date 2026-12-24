@@ -9,6 +9,7 @@ import { EditStudent } from './EditStudent'
 import { fullNameOf, matches, useFullNames, type FullNameStore } from './fullNames'
 import { Manage } from './Manage'
 import { post } from './post'
+import { Projector } from './Projector'
 import { Teachers } from './Teachers'
 import { useGuard } from './useGuard'
 
@@ -122,6 +123,7 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherView;
   const [adding, setAdding] = useState(false)
   const [managing, setManaging] = useState(false)
   const [teachers, setTeachers] = useState(false)
+  const [projector, setProjector] = useState(false)
   const { guard, send, authorize, screen } = useGuard(state, sendNow)
   const fullNames = useFullNames(authorize, state.board)
   const [today, setToday] = useState(todayInIsrael)
@@ -139,7 +141,8 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherView;
   useEffect(() => { if (classId) localStorage.setItem('classId', classId) }, [classId])
 
   const room = state.classes.find(c => c.id === classId) ?? state.classes[0]
-  const reminder = reminderFor(today, state.settings.vacations)
+  const reminder = reminderFor(today, state.settings.vacations, state.settings.campaign)
+  const occasion = reminder?.final ? 'סיום המבצע' : state.settings.campaign.periods.kind === 'hebrewMonth' ? 'ראש חודש' : 'סוף התקופה'
 
   return <>
     <header>
@@ -148,12 +151,13 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherView;
         {room && <button class="tab add" aria-label="כיתה חדשה" title="כיתה חדשה" onClick={() => setAdding(!adding)}>+</button>}
       </nav>
       <span class={online ? 'status' : 'status off'} role="status">{online ? 'מחובר' : 'מתחבר מחדש…'}</span>
+      {room && <button onClick={() => setProjector(true)}>חיבור המקרן</button>}
       {room && <button onClick={() => setManaging(true)}>ניהול</button>}
       {state.board === MAIN && <button onClick={() => setTeachers(true)}>מורים</button>}
       <button class="quiet" onClick={onLogout}>יציאה</button>
     </header>
     {reminder && <div class="reminder" role="status">
-      <strong>{reminder.kind === 'tomorrow' ? 'ביום הלימודים הבא: תגמול ואיפוס לכבוד ראש חודש' : 'היום יום התגמול של ראש חודש'}</strong>
+      <strong>{reminder.kind === 'tomorrow' ? `ביום הלימודים הבא: תגמול ואיפוס לכבוד ${occasion}` : `היום יום התגמול של ${occasion}`}</strong>
       <span>{reminder.kind === 'tomorrow'
         ? `${new Date(`${reminder.rewardDate}T12:00:00Z`).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' })}. כדאי להכין תגמול למובילים.`
         : 'אחרי חלוקת התגמולים אפשר לאפס את הנקודות מתוך ״ניהול״.'}</span>
@@ -163,7 +167,8 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherView;
       <AddClass send={send} />
     </section>}
     {room && <Room today={today} key={room.id} room={room} step={state.settings.step} send={send} fullNames={fullNames} onManage={() => setManaging(true)} />}
-    {room && managing && <Manage room={room} vacations={state.settings.vacations} send={send} fullNames={fullNames} guard={guard} onClose={() => setManaging(false)} />}
+    {room && managing && <Manage room={room} settings={state.settings} today={today} send={send} fullNames={fullNames} guard={guard} onClose={() => setManaging(false)} />}
+    {room && projector && <Projector room={room} send={send} onClose={() => setProjector(false)} />}
     {teachers && <Teachers authorize={authorize} onClose={() => setTeachers(false)} />}
     {screen}
   </>
