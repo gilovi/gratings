@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Command } from '../shared/types'
-import { cleanConfig, DEFAULTS, IdleLock, penaltyFor } from './guard'
+import { cleanConfig, deadlineFor, DEFAULTS, IdleLock, penaltyFor } from './guard'
 
 const MIN = 60_000
 
@@ -73,10 +73,24 @@ describe('penaltyFor', () => {
   })
 })
 
+describe('deadlineFor', () => {
+  const one: Command = { type: 'addPoints', classId: 'c', studentIds: ['a'], delta: 5 }
+  const undo: Command = { type: 'undo', classId: 'c' }
+  it('counts down when an alarm or a fine follows', () => {
+    expect(deadlineFor(undo, DEFAULTS, 1000)).toBe(11_000)
+    expect(deadlineFor(one, { ...DEFAULTS, alarm: false }, 1000)).toBe(11_000)
+  })
+  it('has no countdown when nothing would happen at its end', () => {
+    expect(deadlineFor(one, { ...DEFAULTS, alarm: false, fine: false }, 1000)).toBeNull()
+    expect(deadlineFor(undo, { ...DEFAULTS, alarm: false }, 1000)).toBeNull()
+    expect(deadlineFor(null, { ...DEFAULTS, alarm: false }, 1000)).toBeNull()
+  })
+})
+
 describe('cleanConfig', () => {
-  it('uses the defaults: off, 2 minutes, 15 seconds, 30 points', () => {
+  it('uses the defaults: off, 1 minute, 10 seconds, 30 points', () => {
     expect(cleanConfig(null)).toEqual(DEFAULTS)
-    expect(DEFAULTS).toMatchObject({ credential: '', idleMinutes: 2, waitSeconds: 15, penalty: 30 })
+    expect(DEFAULTS).toMatchObject({ credential: '', idleMinutes: 1, waitSeconds: 10, penalty: 30 })
   })
   it('keeps numbers in range', () => {
     expect(cleanConfig({ idleMinutes: 0, waitSeconds: 9999, penalty: -4, alarmSeconds: 'x' })).toMatchObject({ idleMinutes: 1, waitSeconds: 120, penalty: 0, alarmSeconds: DEFAULTS.alarmSeconds })

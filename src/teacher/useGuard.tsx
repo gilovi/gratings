@@ -3,11 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Command, TeacherView } from '../shared/types'
 import type { Send } from './App'
 import { verify } from './fingerprint'
-import { cleanConfig, IdleLock, penaltyFor, type GuardConfig } from './guard'
+import { cleanConfig, deadlineFor, IdleLock, penaltyFor, type GuardConfig } from './guard'
 import { prepareSiren, startSiren } from './siren'
 
-/** A change waiting for a fingerprint. No command means one that stays in this browser. */
-interface Attempt { command: Command | null; until: number }
+/** A change waiting for a fingerprint. No command means one that stays in this browser; no deadline, that it can simply be cancelled. */
+interface Attempt { command: Command | null; until: number | null }
 interface IdleDetectorLike extends EventTarget {
   userState: 'active' | 'idle' | null
   screenState: 'locked' | 'unlocked' | null
@@ -42,6 +42,8 @@ export function useGuard(state: TeacherView, send: Send): { guard: Guard; send: 
   const lock = useMemo(() => new IdleLock(localStorage, () => latest.current.config.idleMinutes * 60_000), [])
   const answer = useRef<((result: TeacherView | boolean) => void) | undefined>(undefined)
   const prompt = useRef<AbortController | undefined>(undefined)
+  /** An attempt without a deadline. Never stored: reloading may drop it, and it must not block other tabs. */
+  const casual = useRef<Attempt | null>(null)
   const on = !!config.credential
 
   useEffect(() => {
@@ -87,6 +89,12 @@ export function useGuard(state: TeacherView, send: Send): { guard: Guard; send: 
 
   /** Takes the open attempt, once, even if another tab or a reload is handling it too. */
   const take = () => {
+    if (casual.current) {
+      const open = casual.current
+      casual.current = null
+      setAttempt(null)
+      return open
+    }
     const open = load(ATTEMPT) as Attempt | null
     localStorage.removeItem(ATTEMPT)
     setAttempt(null)
@@ -104,7 +112,7 @@ export function useGuard(state: TeacherView, send: Send): { guard: Guard; send: 
 
   const until = attempt?.until
   useEffect(() => {
-    if (until === undefined) return
+    if (until == null) return
     const timer = setTimeout(async () => {
       prompt.current?.abort()
       const open = take()
@@ -125,11 +133,12 @@ export function useGuard(state: TeacherView, send: Send): { guard: Guard; send: 
   const locked = () => !!latest.current.config.credential && lock.locked()
   const ask = (command: Command | null) => {
     // One attempt at a time: a second one must not replace the first and its deadline.
-    if (localStorage.getItem(ATTEMPT)) return Promise.resolve(false)
-    const { alarm: loud, sound, waitSeconds } = latest.current.config
+    if (casual.current || localStorage.getItem(ATTEMPT)) return Promise.resolve(false)
+    const { alarm: loud, sound } = latest.current.config
     if (loud && sound) prepareSiren()
-    const open: Attempt = { command, until: Date.now() + waitSeconds * 1000 }
-    localStorage.setItem(ATTEMPT, JSON.stringify(open))
+    const open: Attempt = { command, until: deadlineFor(command, latest.current.config, Date.now()) }
+    if (open.until === null) casual.current = open
+    else localStorage.setItem(ATTEMPT, JSON.stringify(open))
     setAttempt(open)
     void approve()
     return new Promise<TeacherView | boolean>(resolve => { answer.current = resolve })
@@ -160,7 +169,7 @@ export function useGuard(state: TeacherView, send: Send): { guard: Guard; send: 
     : undefined
   const screen = attempt
     ? <Ask until={attempt.until} name={name} penalty={fine} alarm={config.alarm} asking={asking} onRetry={approve}
-      {...(!fine && !config.alarm && { onCancel: cancel })} />
+      onCancel={cancel} />
     : alarm ? <Alarm config={config} asking={asking} onStop={stopAlarm} onEnd={() => { prompt.current?.abort(); setAlarm(false) }} /> : null
   return { guard, send: guarded, authorize, screen }
 }
@@ -172,22 +181,25 @@ function Blocking({ class: name, label, children }: { class: string; label: stri
   return <dialog ref={ref} class={name} aria-label={label} onCancel={e => e.preventDefault()} onClose={() => { if (ref.current?.isConnected) ref.current.showModal() }}>{children}</dialog>
 }
 
-/** Can be dismissed only when nothing happens on failure; otherwise that would be a way out. */
+/** Without a deadline it only asks, and can be cancelled. With one there is no way out, and it flashes in the siren's rhythm. */
 function Ask({ until, name, penalty, alarm, asking, onRetry, onCancel }: {
-  until: number; name: string | undefined; penalty: number; alarm: boolean; asking: boolean; onRetry: () => void; onCancel?: () => void
+  until: number | null; name: string | undefined; penalty: number; alarm: boolean; asking: boolean; onRetry: () => void; onCancel: () => void
 }) {
-  const [left, setLeft] = useState(() => until - Date.now())
+  const [left, setLeft] = useState(() => (until ?? 0) - Date.now())
   useEffect(() => {
+    if (until === null) return
     const t = setInterval(() => setLeft(until - Date.now()), 200)
     return () => clearInterval(t)
   }, [until])
-  return <Blocking class="guard" label="נדרש זיהוי">
+  return <Blocking class={until === null ? 'guard' : 'guard counting'} label="נדרש זיהוי">
     <h2>נדרש זיהוי</h2>
     <p>הדף לא היה בשימוש. {name ? `כדי לשנות את הנקודות של ${name}` : 'כדי לבצע שינוי'} המורה צריך להזדהות.</p>
-    <p class="count" role="timer">{Math.max(0, Math.ceil(left / 1000))}</p>
-    <p>בלי זיהוי {[alarm && 'תופעל אזעקה', penalty > 0 && `יירדו ${penalty} נקודות`, !alarm && !penalty && 'השינוי לא יתבצע'].filter(Boolean).join(' ו')}.</p>
+    {until !== null && <>
+      <p class="count" role="timer">{Math.max(0, Math.ceil(left / 1000))}</p>
+      <p>בלי זיהוי {[alarm && 'תופעל אזעקה', penalty > 0 && `יירדו ${penalty} נקודות`].filter(Boolean).join(' ו')}.</p>
+    </>}
     <button class="primary" disabled={asking} onClick={onRetry}>{asking ? 'ממתין לזיהוי…' : 'ניסיון נוסף'}</button>
-    {onCancel && <button onClick={onCancel}>ביטול</button>}
+    {until === null && <button onClick={onCancel}>ביטול</button>}
   </Blocking>
 }
 

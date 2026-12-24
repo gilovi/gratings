@@ -105,11 +105,16 @@ dialog.guard { width: min(460px, 100vw - 24px); height: fit-content; text-align:
 dialog.alarm { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; place-content: center; justify-items: center; gap: 28px; text-align: center; background: #c4001a; color: #fff; }
 dialog.alarm[open] { display: grid; }
 .alarm h1 { font-size: clamp(32px, 7vw, 84px); margin: 0; }
+dialog.counting { --beat: .625s; aspect-ratio: 1; overflow: visible; align-content: center; justify-items: center; border: 0; color: #fff; background: #e0001e; animation: flash var(--beat) infinite; }
+dialog.counting[open] { display: grid; }
+dialog.counting::backdrop { background: rgb(0 0 0 / .88); }
+.counting .count { font-size: 110px; }
+.counting button { background: #fff; color: #7a0010; }
 .alarm button { font-size: 20px; background: #fff; color: #7a0010; }
-/* About 1.5 flashes a second: faster red flashing can trigger seizures. */
+/* 1.6 flashes a second, once per rise of the siren (BEATS in siren.ts). Keep it well under three a second: faster red flashing can trigger seizures. */
 @keyframes flash { 0%, 49% { background: #e0001e; } 50%, 100% { background: #3d0008; } }
-.alarm { animation: flash .66s infinite; }
-@media (prefers-reduced-motion: reduce) { .alarm { animation: none; } }
+.alarm { --beat: .625s; animation: flash var(--beat) infinite; }
+@media (prefers-reduced-motion: reduce) { .alarm, dialog.counting { animation: none; } }
 dialog form label.check { display: flex; align-items: center; gap: 8px; }
 .name .day { display: flex; gap: 6px; } .name .day b { font-size: inherit; font-weight: 600; }
 .day .up { color: var(--plus); }

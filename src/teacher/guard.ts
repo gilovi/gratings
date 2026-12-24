@@ -14,7 +14,7 @@ export interface GuardConfig {
   sound: boolean
 }
 
-export const DEFAULTS: GuardConfig = { credential: '', idleMinutes: 2, waitSeconds: 15, fine: true, alarm: true, penalty: 30, alarmSeconds: 20, sound: true }
+export const DEFAULTS: GuardConfig = { credential: '', idleMinutes: 1, waitSeconds: 10, fine: true, alarm: true, penalty: 30, alarmSeconds: 20, sound: true }
 export const LIMITS = { idleMinutes: [1, 60], waitSeconds: [5, 120], penalty: [0, 500], alarmSeconds: [3, 120] } as const
 
 export function cleanConfig(input: unknown): GuardConfig {
@@ -65,4 +65,9 @@ export class IdleLock {
 export function penaltyFor(command: Command | null, { fine, penalty }: Pick<GuardConfig, 'fine' | 'penalty'>): Command | null {
   if (!fine || penalty <= 0 || command?.type !== 'addPoints' || command.delta <= 0 || command.studentIds.length !== 1) return null
   return { ...command, delta: -penalty }
+}
+
+/** When an attempt runs out, or null when running out would change nothing: then there is no countdown. */
+export function deadlineFor(command: Command | null, config: GuardConfig, now: number): number | null {
+  return config.alarm || penaltyFor(command, config) ? now + config.waitSeconds * 1000 : null
 }
