@@ -1,5 +1,6 @@
 import { displayRows, ranked } from './ranking'
-import { VIEWS, type ClassRoom, type Command, type DateRange, type DisplayState, type TeacherState, type UndoEntry, type View } from './types'
+import { todayInIsrael } from './reminder'
+import { VIEWS, type ClassRoom, type Command, type DateRange, type DayScore, type DisplayState, type TeacherState, type UndoEntry, type View } from './types'
 
 /** A command the teacher can fix; the message is shown as is. */
 export class CommandError extends Error {}
@@ -39,6 +40,11 @@ export function addBaseline(room: ClassRoom): ClassRoom {
     return { ...entry, base }
   })
   return { ...room, undo, base: total }
+}
+
+/** What a student gained and lost on the given day. */
+export function todayOf(room: ClassRoom, studentId: string, day: string): DayScore {
+  return (room.today?.date === day && room.today.scores[studentId]) || { gained: 0, lost: 0 }
 }
 
 /** Returns the next state; the given one is left untouched. */
@@ -81,9 +87,16 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
       for (const s of chosen) s.points += command.delta
       const base = chosen.length > 1 && chosen.length === room.students.length ? command.delta : 0
       room.base += base
+      const day = todayInIsrael(new Date(env.now()))
+      if (room.today?.date !== day) room.today = { date: day, scores: {} }
+      for (const s of chosen) {
+        const score = room.today.scores[s.id] ??= { gained: 0, lost: 0 }
+        if (command.delta > 0) score.gained += command.delta
+        else score.lost -= command.delta
+      }
       const who = chosen.length === 1 ? chosen[0]!.name : `${chosen.length} תלמידים`
       const amount = command.delta > 0 ? `+${command.delta}` : `−${-command.delta}`
-      remember({ label: `\u2066${amount}\u2069 ל-${who}`, deltas: Object.fromEntries(chosen.map(s => [s.id, command.delta])), base })
+      remember({ label: `\u2066${amount}\u2069 ל-${who}`, deltas: Object.fromEntries(chosen.map(s => [s.id, command.delta])), base, day })
       break
     }
     case 'reset': {
@@ -101,6 +114,13 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
       // Students who joined since then started from the baseline, so they follow it back.
       for (const s of room.students) s.points -= last.deltas[s.id] ?? base
       room.base -= base
+      if (last.day && last.day === room.today?.date) {
+        for (const [id, delta] of Object.entries(last.deltas)) {
+          const score = room.today.scores[id]
+          if (score && delta > 0) score.gained -= delta
+          else if (score) score.lost += delta
+        }
+      }
       if (last.archiveId) room.archives = room.archives.filter(a => a.id !== last.archiveId)
       break
     }

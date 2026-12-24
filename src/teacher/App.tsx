@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { todayOf } from '../shared/board'
 import { connectLive, wsUrl } from '../shared/live'
 import { reminderFor, todayInIsrael } from '../shared/reminder'
 import { ranked } from '../shared/ranking'
-import type { ClassRoom, Command, Student, TeacherState, View } from '../shared/types'
+import type { ClassRoom, Command, DayScore, Student, TeacherState, View } from '../shared/types'
 import { EditStudent } from './EditStudent'
 import { fullNameOf, matches, useFullNames, type FullNameStore } from './fullNames'
 import { Manage } from './Manage'
@@ -153,13 +154,13 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherState
       {!room && <><h1>נתחיל מכיתה ראשונה</h1><p>אחרי שתוסיף כיתה תוכל להדביק את רשימת התלמידים.</p></>}
       <AddClass send={send} />
     </section>}
-    {room && <Room key={room.id} room={room} step={state.settings.step} send={send} fullNames={fullNames} onManage={() => setManaging(true)} />}
+    {room && <Room today={today} key={room.id} room={room} step={state.settings.step} send={send} fullNames={fullNames} onManage={() => setManaging(true)} />}
     {room && managing && <Manage room={room} vacations={state.settings.vacations} send={send} fullNames={fullNames} guard={guard} onClose={() => setManaging(false)} />}
     {screen}
   </>
 }
 
-function Room({ room, step, send, fullNames, onManage }: { room: ClassRoom; step: number; send: Send; fullNames: FullNameStore; onManage: () => void }) {
+function Room({ room, today, step, send, fullNames, onManage }: { room: ClassRoom; today: string; step: number; send: Send; fullNames: FullNameStore; onManage: () => void }) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [byRank, setByRank] = useState(false)
   const [query, setQuery] = useState('')
@@ -199,7 +200,7 @@ function Room({ room, step, send, fullNames, onManage }: { room: ClassRoom; step
       <button class="undo" disabled={!last} onClick={() => send({ type: 'undo', classId: room.id })}>{last ? `ביטול: ${last.label}` : 'אין מה לבטל'}</button>
     </div>
     <ul class="students">
-      {found.map(s => <StudentCard key={s.id} s={s} fullName={query.trim() ? full(s) : s.name} onEdit={() => setEditing(s.id)} step={step} picked={picked.has(s.id)} onPick={() => toggle(s.id)} onScore={d => score([s.id], d)} />)}
+      {found.map(s => <StudentCard key={s.id} s={s} day={todayOf(room, s.id, today)} fullName={query.trim() ? full(s) : s.name} onEdit={() => setEditing(s.id)} step={step} picked={picked.has(s.id)} onPick={() => toggle(s.id)} onScore={d => score([s.id], d)} />)}
     </ul>
     {!found.length && <p class="muted">לא נמצא תלמיד בשם ״{query.trim()}״ ב{room.name}. אפשר לתקן שם מלא בכפתור העריכה של התלמיד.</p>}
     {edited && <EditStudent key={edited.id} student={edited} fullName={full(edited)} onClose={() => setEditing(null)}
@@ -238,12 +239,14 @@ function Step({ step, send }: { step: number; send: Send }) {
   </label>
 }
 
-function StudentCard({ s, fullName, step, picked, onEdit, onPick, onScore }: { s: Student; fullName: string; step: number; picked: boolean; onEdit: () => void; onPick: () => void; onScore: (d: number) => void }) {
+function StudentCard({ s, day, fullName, step, picked, onEdit, onPick, onScore }: { s: Student; day: DayScore; fullName: string; step: number; picked: boolean; onEdit: () => void; onPick: () => void; onScore: (d: number) => void }) {
   return <li class={picked ? 'picked' : ''}>
     <button class="edit" aria-label={`עריכת השם: ${s.name}`} title="עריכת השם" onClick={onEdit}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z" /></svg>
     </button>
-    <button class="name" aria-pressed={picked} onClick={onPick}><span>{s.name}{fullName !== s.name && <small>{fullName}</small>}</span><b dir="ltr" class={s.points < 0 ? 'neg' : ''}>{signed(s.points)}</b></button>
+    <button class="name" aria-pressed={picked} onClick={onPick}><span>{s.name}{fullName !== s.name && <small>{fullName}</small>}
+      {(day.gained > 0 || day.lost > 0) && <small class="day">היום{day.gained > 0 && <b dir="ltr" class="up">+{day.gained}</b>}{day.lost > 0 && <b dir="ltr" class="neg">{signed(-day.lost)}</b>}</small>}</span>
+      <b dir="ltr" class={s.points < 0 ? 'neg' : ''}>{signed(s.points)}</b></button>
     <button class="minus" aria-label={`הורדת ${step} נקודות: ${s.name}`} onClick={() => onScore(-step)} dir="ltr">−{step}</button>
     <button class="plus" aria-label={`הוספת ${step} נקודות: ${s.name}`} onClick={() => onScore(step)} dir="ltr">+{step}</button>
   </li>

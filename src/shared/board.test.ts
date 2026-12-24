@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { addBaseline, apply, CommandError, emptyState, parseCommand, toDisplay } from './board'
+import { addBaseline, apply, CommandError, emptyState, parseCommand, toDisplay, todayOf } from './board'
 import type { Command, TeacherState } from './types'
 
 let n = 0
@@ -149,5 +149,56 @@ describe('addBaseline', () => {
     expect(restored.base).toBe(10)
     expect(restored.undo.map(u => u.base)).toEqual(expected.undo.map(u => u.base))
     expect(addBaseline(expected)).toEqual(expected)
+  })
+})
+
+describe('points given today', () => {
+  let time: string
+  const at = (c: Command) => { state = apply(state, c, { ...env, now: () => time }) }
+  const give = (name: string, delta: number) => at({ type: 'addPoints', classId: room().id, studentIds: [idOf(name)], delta })
+  const today = (name: string, day = '2026-12-20') => todayOf(room(), idOf(name), day)
+  beforeEach(() => { time = '2026-12-20T08:00:00.000Z' })
+
+  it('adds up what was gained and what was lost separately', () => {
+    give('אבי', 5); give('אבי', 10); give('אבי', -5)
+    expect(today('אבי')).toEqual({ gained: 15, lost: 5 })
+    expect(today('בני')).toEqual({ gained: 0, lost: 0 })
+  })
+  it('starts over at midnight in Israel', () => {
+    give('אבי', 5)
+    time = '2026-12-20T22:30:00.000Z'
+    expect(today('אבי', '2026-12-21')).toEqual({ gained: 0, lost: 0 })
+    give('אבי', -5)
+    expect(today('אבי', '2026-12-21')).toEqual({ gained: 0, lost: 5 })
+  })
+  it('takes back an undone action, but only one made today', () => {
+    give('אבי', 5)
+    time = '2026-12-21T08:00:00.000Z'
+    give('אבי', 10); give('אבי', -5)
+    at({ type: 'undo', classId: room().id })
+    expect(today('אבי', '2026-12-21')).toEqual({ gained: 10, lost: 0 })
+    at({ type: 'undo', classId: room().id })
+    at({ type: 'undo', classId: room().id })
+    expect(today('אבי', '2026-12-21')).toEqual({ gained: 0, lost: 0 })
+  })
+  it('is not changed by a reset or by undoing it', () => {
+    give('אבי', 15)
+    at({ type: 'reset', classId: room().id })
+    expect(today('אבי')).toEqual({ gained: 15, lost: 0 })
+    at({ type: 'undo', classId: room().id })
+    expect(today('אבי')).toEqual({ gained: 15, lost: 0 })
+  })
+  it('works for classes and actions saved before it existed', () => {
+    give('אבי', 5)
+    delete room().today
+    delete room().undo.at(-1)!.day
+    expect(today('אבי')).toEqual({ gained: 0, lost: 0 })
+    at({ type: 'undo', classId: room().id })
+    expect(today('אבי')).toEqual({ gained: 0, lost: 0 })
+  })
+  it('never reaches the projector', () => {
+    give('אבי', 5)
+    expect(JSON.stringify(toDisplay(state, room()))).not.toContain('gained')
+    expect(toDisplay(state, room())).not.toHaveProperty('today')
   })
 })

@@ -5,7 +5,9 @@ export interface Student { id: string; name: string; points: number }
 export interface Archive { id: string; at: string; rows: { name: string; points: number }[] }
 
 /** Enough to reverse one action: what each student gained, and the archive a reset created. */
-export interface UndoEntry { label: string; deltas: Record<string, number>; base?: number; archiveId?: string }
+export interface UndoEntry { label: string; deltas: Record<string, number>; base?: number; archiveId?: string; /** The day points were given. */ day?: string }
+
+export interface DayScore { gained: number; lost: number }
 
 export interface ClassRoom {
   id: string
@@ -17,6 +19,8 @@ export interface ClassRoom {
   students: Student[]
   undo: UndoEntry[]
   archives: Archive[]
+  /** Points given on the last day of scoring, by student. For the teacher's screen only. */
+  today?: { date: string; scores: Record<string, DayScore> }
 }
 
 export interface DateRange { from: string; to: string }

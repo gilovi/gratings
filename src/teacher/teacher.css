@@ -111,3 +111,5 @@ dialog.alarm[open] { display: grid; }
 .alarm { animation: flash .66s infinite; }
 @media (prefers-reduced-motion: reduce) { .alarm { animation: none; } }
 dialog form label.check { display: flex; align-items: center; gap: 8px; }
+.name .day b { font-size: inherit; font-weight: 600; margin-inline-start: 6px; }
+.day .up { color: var(--plus); }
