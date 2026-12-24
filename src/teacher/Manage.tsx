@@ -43,7 +43,7 @@ function Students({ room, send, fullNames, onDeleted }: { room: ClassRoom; send:
   const rename = async (s: Student, name: string) => {
     const original = fullNameOf(fullNames.names, s)
     const next = await send({ type: 'renameStudent', classId: room.id, studentId: s.id, name })
-    if (next) fullNames.save({ [s.id]: original })
+    if (next) await fullNames.save({ [s.id]: original })
     return next
   }
   return <section>
@@ -52,7 +52,7 @@ function Students({ room, send, fullNames, onDeleted }: { room: ClassRoom; send:
     <ul class="edit-list">
       {sorted.map(s => <li key={s.id}>
         <NameField value={s.name} label={`שם תצוגה: ${fullNameOf(fullNames.names, s)}`} onSave={name => rename(s, name)} />
-        <NameField value={fullNameOf(fullNames.names, s)} label="שם מלא" onSave={async name => { fullNames.save({ [s.id]: name }); return true }} />
+        <NameField value={fullNameOf(fullNames.names, s)} label="שם מלא" onSave={name => fullNames.save({ [s.id]: name })} />
         <button class="danger" onClick={async () => {
           if (!confirm(`להסיר את ${fullNameOf(fullNames.names, s)} מהכיתה? הנקודות יימחקו.`)) return
           const next = await send({ type: 'deleteStudent', classId: room.id, studentId: s.id })

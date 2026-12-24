@@ -7,6 +7,10 @@ const FIELDS: [keyof typeof LIMITS, string][] = [
   ['idleMinutes', 'דקות בלי שימוש עד לנעילה'], ['waitSeconds', 'שניות להזדהות'], ['penalty', 'נקודות שיורדות בניסיון שנכשל'], ['alarmSeconds', 'משך האזעקה בשניות'],
 ]
 
+const SWITCHES: ['alarm' | 'sound' | 'fine', string][] = [
+  ['alarm', 'אזעקה והבהוב אדום בניסיון שנכשל'], ['sound', 'צליל באזעקה'], ['fine', 'הורדת נקודות לתלמיד שניסה להוסיף לעצמו'],
+]
+
 export function GuardSettings({ guard }: { guard: Guard }) {
   const { config } = guard
   const on = !!config.credential
@@ -27,14 +31,15 @@ export function GuardSettings({ guard }: { guard: Guard }) {
   const changed = JSON.stringify(draft) !== JSON.stringify(config)
 
   return <section>
-    <p>אחרי זמן בלי שימוש במחשב, הוספת נקודות דורשת טביעת אצבע. הורדת נקודות לא דורשת. אם אין זיהוי בזמן, נשמעת אזעקה, המסך מהבהב באדום ולתלמיד יורדות נקודות.</p>
+    <p>אחרי זמן בלי שימוש במחשב, כל שינוי דורש טביעת אצבע: נקודות, שמות, תצוגה והגדרות. בלי זיהוי בזמן השינוי לא מתבצע.</p>
     <p><b>{on ? 'ההגנה פעילה במחשב הזה.' : 'ההגנה כבויה במחשב הזה.'}</b></p>
     {supported === false && <p class="error">הדפדפן לא מוצא זיהוי ביומטרי במחשב הזה. צריך להגדיר טביעת אצבע ב-Windows: הגדרות, חשבונות, אפשרויות כניסה.</p>}
     <form onSubmit={e => { e.preventDefault(); void save(draft, 'ההגדרות נשמרו.') }}>
-      {FIELDS.map(([key, label]) => <label key={key}>{label}
+      {SWITCHES.map(([key, label]) => <label key={key} class="check"><input type="checkbox" checked={draft[key]} disabled={key === 'sound' && !draft.alarm}
+        onChange={e => { const value = e.currentTarget.checked; setDraft(d => ({ ...d, [key]: value })) }} />{label}</label>)}
+      {FIELDS.filter(([key]) => (key !== 'penalty' || draft.fine) && (key !== 'alarmSeconds' || draft.alarm)).map(([key, label]) => <label key={key}>{label}
         <input type="number" class="step" required min={LIMITS[key][0]} max={LIMITS[key][1]} value={draft[key]} onInput={e => { const value = e.currentTarget.valueAsNumber; setDraft(d => ({ ...d, [key]: value })) }} />
       </label>)}
-      <label class="check"><input type="checkbox" checked={draft.sound} onChange={e => { const sound = e.currentTarget.checked; setDraft(d => ({ ...d, sound })) }} />צליל אזעקה</label>
       <div class="inline">
         {on
           ? <><button class="primary" disabled={busy || !changed}>שמירה בטביעת אצבע</button>

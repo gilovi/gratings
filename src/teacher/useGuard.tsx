@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Command, TeacherState } from '../shared/types'
 import type { Send } from './App'
 import { verify } from './fingerprint'
-import { cleanConfig, IdleLock, penaltyFor, raisesPoints, type GuardConfig } from './guard'
+import { cleanConfig, IdleLock, penaltyFor, type GuardConfig } from './guard'
 import { prepareSiren, startSiren } from './siren'
 
-interface Attempt { command: Command; until: number }
+/** A change waiting for a fingerprint. No command means one that stays in this browser. */
+interface Attempt { command: Command | null; until: number }
 interface IdleDetectorLike extends EventTarget {
   userState: 'active' | 'idle' | null
   screenState: 'locked' | 'unlocked' | null
@@ -29,8 +30,8 @@ export interface Guard {
   trackComputer(): Promise<void>
 }
 
-/** Wraps `send` so that adding points after an idle stretch needs the teacher's fingerprint. */
-export function useGuard(state: TeacherState, send: Send): { guard: Guard; send: Send; screen: VNode | null } {
+/** Wraps `send` so that any change after an idle stretch needs the teacher's fingerprint. */
+export function useGuard(state: TeacherState, send: Send): { guard: Guard; send: Send; authorize: () => Promise<boolean>; screen: VNode | null } {
   const [config, setConfig] = useState(() => cleanConfig(load(CONFIG)))
   const [attempt, setAttempt] = useState(() => load(ATTEMPT) as Attempt | null)
   const [alarm, setAlarm] = useState(false)
@@ -39,7 +40,7 @@ export function useGuard(state: TeacherState, send: Send): { guard: Guard; send:
   const latest = useRef({ config, state, send })
   latest.current = { config, state, send }
   const lock = useMemo(() => new IdleLock(localStorage, () => latest.current.config.idleMinutes * 60_000), [])
-  const answer = useRef<((result: TeacherState | false) => void) | undefined>(undefined)
+  const answer = useRef<((result: TeacherState | boolean) => void) | undefined>(undefined)
   const prompt = useRef<AbortController | undefined>(undefined)
   const on = !!config.credential
 
@@ -91,14 +92,14 @@ export function useGuard(state: TeacherState, send: Send): { guard: Guard; send:
     setAttempt(null)
     return open
   }
-  const reply = (result: TeacherState | false) => { answer.current?.(result); answer.current = undefined }
+  const reply = (result: TeacherState | boolean) => { answer.current?.(result); answer.current = undefined }
 
   const approve = async () => {
     if (!await identify()) return
     const open = take()
     if (!open) return
     lock.unlock()
-    reply(await latest.current.send(open.command))
+    reply(open.command ? await latest.current.send(open.command) : true)
   }
 
   const until = attempt?.until
@@ -110,30 +111,32 @@ export function useGuard(state: TeacherState, send: Send): { guard: Guard; send:
       reply(false)
       if (!open) return
       lock.lock()
-      setAlarm(true)
-      const fine = penaltyFor(open.command, latest.current.config.penalty)
-      // Offline: keep the attempt until the fine is saved, also across a reload.
-      while (fine && !await latest.current.send(fine)) {
-        localStorage.setItem(ATTEMPT, JSON.stringify(open))
-        await new Promise(resolve => setTimeout(resolve, 5000))
-      }
+      if (latest.current.config.alarm) setAlarm(true)
+      const fine = penaltyFor(open.command, latest.current.config)
+      if (!fine) return
+      // Keep the attempt until the fine is saved, so going offline or reloading does not lose it.
+      localStorage.setItem(ATTEMPT, JSON.stringify(open))
+      while (!await latest.current.send(fine)) await new Promise(resolve => setTimeout(resolve, 5000))
       localStorage.removeItem(ATTEMPT)
     }, Math.max(0, until - Date.now()))
     return () => clearTimeout(timer)
   }, [until, lock])
 
-  const guarded: Send = command => {
-    const { config: c, state: s, send: go } = latest.current
-    if (!c.credential || !raisesPoints(command, s) || !lock.locked()) return go(command)
+  const locked = () => !!latest.current.config.credential && lock.locked()
+  const ask = (command: Command | null) => {
     // One attempt at a time: a second one must not replace the first and its deadline.
     if (localStorage.getItem(ATTEMPT)) return Promise.resolve(false)
-    if (c.sound) prepareSiren()
-    const open: Attempt = { command, until: Date.now() + c.waitSeconds * 1000 }
+    const { alarm: loud, sound, waitSeconds } = latest.current.config
+    if (loud && sound) prepareSiren()
+    const open: Attempt = { command, until: Date.now() + waitSeconds * 1000 }
     localStorage.setItem(ATTEMPT, JSON.stringify(open))
     setAttempt(open)
     void approve()
-    return new Promise(resolve => { answer.current = resolve })
+    return new Promise<TeacherState | boolean>(resolve => { answer.current = resolve })
   }
+  const guarded: Send = async command => (locked() ? await ask(command) as TeacherState | false : latest.current.send(command))
+  const authorize = async () => !locked() || !!await ask(null)
+  const cancel = () => { prompt.current?.abort(); take(); reply(false) }
 
   const guard: Guard = {
     config, wholeComputer,
@@ -151,13 +154,15 @@ export function useGuard(state: TeacherState, send: Send): { guard: Guard; send:
   }
 
   const stopAlarm = async () => { if (await identify()) { lock.unlock(); setAlarm(false) } }
-  const name = attempt?.command.type === 'addPoints' && attempt.command.studentIds.length === 1
+  const fine = attempt && penaltyFor(attempt.command, config) ? config.penalty : 0
+  const name = attempt?.command?.type === 'addPoints' && attempt.command.studentIds.length === 1
     ? state.classes.flatMap(c => c.students).find(s => s.id === (attempt.command as { studentIds: string[] }).studentIds[0])?.name
     : undefined
   const screen = attempt
-    ? <Ask until={attempt.until} name={name} penalty={penaltyFor(attempt.command, config.penalty) ? config.penalty : 0} asking={asking} onRetry={approve} />
+    ? <Ask until={attempt.until} name={name} penalty={fine} alarm={config.alarm} asking={asking} onRetry={approve}
+      {...(!fine && !config.alarm && { onCancel: cancel })} />
     : alarm ? <Alarm config={config} asking={asking} onStop={stopAlarm} onEnd={() => { prompt.current?.abort(); setAlarm(false) }} /> : null
-  return { guard, send: guarded, screen }
+  return { guard, send: guarded, authorize, screen }
 }
 
 /** A dialog that Escape cannot dismiss. */
@@ -167,7 +172,10 @@ function Blocking({ class: name, label, children }: { class: string; label: stri
   return <dialog ref={ref} class={name} aria-label={label} onCancel={e => e.preventDefault()} onClose={() => { if (ref.current?.isConnected) ref.current.showModal() }}>{children}</dialog>
 }
 
-function Ask({ until, name, penalty, asking, onRetry }: { until: number; name: string | undefined; penalty: number; asking: boolean; onRetry: () => void }) {
+/** Can be dismissed only when nothing happens on failure; otherwise that would be a way out. */
+function Ask({ until, name, penalty, alarm, asking, onRetry, onCancel }: {
+  until: number; name: string | undefined; penalty: number; alarm: boolean; asking: boolean; onRetry: () => void; onCancel?: () => void
+}) {
   const [left, setLeft] = useState(() => until - Date.now())
   useEffect(() => {
     const t = setInterval(() => setLeft(until - Date.now()), 200)
@@ -175,10 +183,11 @@ function Ask({ until, name, penalty, asking, onRetry }: { until: number; name: s
   }, [until])
   return <Blocking class="guard" label="נדרשת טביעת אצבע">
     <h2>נדרשת טביעת אצבע</h2>
-    <p>המחשב לא היה בשימוש. כדי להוסיף נקודות{name && ` ל${name}`} המורה צריך להזדהות.</p>
+    <p>המחשב לא היה בשימוש. {name ? `כדי לשנות את הנקודות של ${name}` : 'כדי לבצע שינוי'} המורה צריך להזדהות.</p>
     <p class="count" role="timer">{Math.max(0, Math.ceil(left / 1000))}</p>
-    {penalty > 0 && <p>בלי זיהוי תופעל אזעקה ויירדו {penalty} נקודות.</p>}
+    <p>בלי זיהוי {[alarm && 'תופעל אזעקה', penalty > 0 && `יירדו ${penalty} נקודות`, !alarm && !penalty && 'השינוי לא יתבצע'].filter(Boolean).join(' ו')}.</p>
     <button class="primary" disabled={asking} onClick={onRetry}>{asking ? 'ממתין לטביעת אצבע…' : 'ניסיון נוסף'}</button>
+    {onCancel && <button onClick={onCancel}>ביטול</button>}
   </Blocking>
 }
 
@@ -191,7 +200,7 @@ function Alarm({ config, asking, onStop, onEnd }: { config: GuardConfig; asking:
     return () => { clearTimeout(t); stop() }
   }, [config])
   return <Blocking class="alarm" label="אזעקה">
-    <h1>ניסיון להוסיף נקודות בלי אישור!</h1>
+    <h1>ניסיון לשנות נתונים בלי אישור!</h1>
     <button disabled={asking} onClick={onStop}>{asking ? 'ממתין לטביעת אצבע…' : 'עצירה בטביעת אצבע'}</button>
   </Blocking>
 }

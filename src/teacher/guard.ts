@@ -1,4 +1,4 @@
-import type { Command, TeacherState } from '../shared/types'
+import type { Command } from '../shared/types'
 
 /** Kept in this browser: a fingerprint belongs to one computer. */
 export interface GuardConfig {
@@ -6,12 +6,15 @@ export interface GuardConfig {
   credential: string
   idleMinutes: number
   waitSeconds: number
+  /** Whether a failed attempt takes points away, and whether it sets off the alarm. */
+  fine: boolean
+  alarm: boolean
   penalty: number
   alarmSeconds: number
   sound: boolean
 }
 
-export const DEFAULTS: GuardConfig = { credential: '', idleMinutes: 2, waitSeconds: 15, penalty: 30, alarmSeconds: 20, sound: true }
+export const DEFAULTS: GuardConfig = { credential: '', idleMinutes: 2, waitSeconds: 15, fine: true, alarm: true, penalty: 30, alarmSeconds: 20, sound: true }
 export const LIMITS = { idleMinutes: [1, 60], waitSeconds: [5, 120], penalty: [0, 500], alarmSeconds: [3, 120] } as const
 
 export function cleanConfig(input: unknown): GuardConfig {
@@ -23,7 +26,7 @@ export function cleanConfig(input: unknown): GuardConfig {
   return {
     credential: typeof c.credential === 'string' ? c.credential : '',
     idleMinutes: number('idleMinutes'), waitSeconds: number('waitSeconds'), penalty: number('penalty'), alarmSeconds: number('alarmSeconds'),
-    sound: c.sound !== false,
+    fine: c.fine !== false, alarm: c.alarm !== false, sound: c.sound !== false,
   }
 }
 
@@ -58,16 +61,8 @@ export class IdleLock {
   }
 }
 
-/** True for anything that would leave some student with more points than now. */
-export function raisesPoints(command: Command, state: TeacherState): boolean {
-  if (command.type === 'addPoints') return command.delta > 0
-  if (command.type !== 'undo' && command.type !== 'reset') return false
-  const room = state.classes.find(c => c.id === command.classId)
-  if (command.type === 'reset') return !!room?.students.some(s => s.points < 0)
-  return Object.values(room?.undo.at(-1)?.deltas ?? {}).some(d => d < 0)
-}
-
 /** The fine for a failed attempt, only when it is clear who the points were for. */
-export function penaltyFor(command: Command, penalty: number): Command | null {
-  return command.type === 'addPoints' && command.delta > 0 && command.studentIds.length === 1 && penalty > 0 ? { ...command, delta: -penalty } : null
+export function penaltyFor(command: Command | null, { fine, penalty }: Pick<GuardConfig, 'fine' | 'penalty'>): Command | null {
+  if (!fine || penalty <= 0 || command?.type !== 'addPoints' || command.delta <= 0 || command.studentIds.length !== 1) return null
+  return { ...command, delta: -penalty }
 }

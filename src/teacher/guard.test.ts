@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { apply, emptyState } from '../shared/board'
-import type { Command, TeacherState } from '../shared/types'
-import { cleanConfig, DEFAULTS, IdleLock, penaltyFor, raisesPoints } from './guard'
+import type { Command } from '../shared/types'
+import { cleanConfig, DEFAULTS, IdleLock, penaltyFor } from './guard'
 
 const MIN = 60_000
 
@@ -56,40 +55,21 @@ describe('IdleLock', () => {
   })
 })
 
-describe('what needs a fingerprint', () => {
-  let n = 0
-  const env = { newId: () => `id${++n}`, newCode: () => 'CODE', now: () => '' }
-  let state: TeacherState
-  const run = (c: Command) => { state = apply(state, c, env) }
-  const room = () => state.classes[0]!
-  const add = (delta: number, count = 1): Command => ({ type: 'addPoints', classId: room().id, studentIds: room().students.slice(0, count).map(s => s.id), delta })
-  beforeEach(() => {
-    state = emptyState()
-    run({ type: 'addClass', name: 'ז' })
-    run({ type: 'addStudents', classId: room().id, names: ['א', 'ב', 'ג'] })
+describe('penaltyFor', () => {
+  const add = (delta: number, ...studentIds: string[]): Command => ({ type: 'addPoints', classId: 'c', studentIds, delta })
+  const config = { ...DEFAULTS, penalty: 30 }
+  it('fines the one student who was given points', () => {
+    expect(penaltyFor(add(5, 'a'), config)).toEqual(add(-30, 'a'))
   })
-
-  it('is adding points, not taking them away', () => {
-    expect(raisesPoints(add(5), state)).toBe(true)
-    expect(raisesPoints(add(-5), state)).toBe(false)
-    expect(raisesPoints({ type: 'setView', classId: room().id, view: 'all' }, state)).toBe(false)
+  it('fines nobody for other changes, or when it is unclear who tried', () => {
+    expect(penaltyFor(add(-5, 'a'), config)).toBeNull()
+    expect(penaltyFor(add(5, 'a', 'b'), config)).toBeNull()
+    expect(penaltyFor({ type: 'undo', classId: 'c' }, config)).toBeNull()
+    expect(penaltyFor(null, config)).toBeNull()
   })
-  it('includes undoing a deduction, but not undoing an award', () => {
-    run(add(5))
-    expect(raisesPoints({ type: 'undo', classId: room().id }, state)).toBe(false)
-    run(add(-30))
-    expect(raisesPoints({ type: 'undo', classId: room().id }, state)).toBe(true)
-  })
-  it('includes a reset that would wipe out a negative score', () => {
-    expect(raisesPoints({ type: 'reset', classId: room().id }, state)).toBe(false)
-    run(add(-30))
-    expect(raisesPoints({ type: 'reset', classId: room().id }, state)).toBe(true)
-  })
-  it('fines the one student who was given points, and nobody when it is unclear who tried', () => {
-    expect(penaltyFor(add(5), 30)).toEqual({ ...add(5), delta: -30 })
-    expect(penaltyFor(add(5, 2), 30)).toBeNull()
-    expect(penaltyFor({ type: 'undo', classId: room().id }, 30)).toBeNull()
-    expect(penaltyFor(add(5), 0)).toBeNull()
+  it('can be turned off', () => {
+    expect(penaltyFor(add(5, 'a'), { ...config, fine: false })).toBeNull()
+    expect(penaltyFor(add(5, 'a'), { ...config, penalty: 0 })).toBeNull()
   })
 })
 
@@ -100,5 +80,9 @@ describe('cleanConfig', () => {
   })
   it('keeps numbers in range', () => {
     expect(cleanConfig({ idleMinutes: 0, waitSeconds: 9999, penalty: -4, alarmSeconds: 'x' })).toMatchObject({ idleMinutes: 1, waitSeconds: 120, penalty: 0, alarmSeconds: DEFAULTS.alarmSeconds })
+  })
+  it('has the alarm and the fine on unless turned off, also in settings saved before they were optional', () => {
+    expect(cleanConfig({ credential: 'x', penalty: 20 })).toMatchObject({ alarm: true, fine: true, penalty: 20 })
+    expect(cleanConfig({ alarm: false, fine: false })).toMatchObject({ alarm: false, fine: false })
   })
 })

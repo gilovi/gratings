@@ -42,7 +42,7 @@ export function Import({ room, send, fullNames }: { room: ClassRoom; send: Send;
     if (!next) return
     const added = next.classes.find(c => c.id === room.id)?.students.filter(s => !before.has(s.id)) ?? []
     // shortNames never repeats a name, so the display name identifies the row.
-    fullNames.save(Object.fromEntries(added.flatMap(s => {
+    await fullNames.save(Object.fromEntries(added.flatMap(s => {
       const row = rows![names.indexOf(s.name)]
       return row ? [[s.id, `${row.first.trim()} ${row.last.trim()}`]] : []
     })))
@@ -72,7 +72,7 @@ export function Import({ room, send, fullNames }: { room: ClassRoom; send: Send;
       <p class="muted">השם הפרטי והמשפחה הם השם המלא, ואפשר לתקן אותם כאן. שם התצוגה נקבע מהם, והוא מה שרואים אצלך ועל המקרן.</p>
       {unsure > 0 && <p class="error">{unsure === 1 ? 'שורה אחת מסומנת באדום, כי הזיהוי בה לא ודאי.' : `${unsure} שורות מסומנות באדום, כי הזיהוי בהן לא ודאי.`}</p>}
       {room.students.length > 0 && <p>בכיתה כבר יש {room.students.length} תלמידים. הרשימה תתווסף אליהם, אז הסר שורות של מי שכבר רשום.</p>}
-      {knownCount > 0 && <p><button onClick={() => { fullNames.save(known); close() }}>רק לשמור שמות מלאים ל-{knownCount} תלמידים שכבר בכיתה</button></p>}
+      {knownCount > 0 && <p><button onClick={async () => { if (await fullNames.save(known)) close() }}>רק לשמור שמות מלאים ל-{knownCount} תלמידים שכבר בכיתה</button></p>}
       {photo && <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="הצילום שהועלה" /></a>}
       <button onClick={() => setRows(rows.map(r => ({ ...r, first: r.last, last: r.first })))}>החלפה בין שם פרטי למשפחה</button>
       <table>

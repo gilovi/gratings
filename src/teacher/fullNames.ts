@@ -42,18 +42,23 @@ function read(): FullNames {
 
 export interface FullNameStore {
   names: FullNames
-  save(changes: Record<string, string>): void
+  /** False when the change was refused. */
+  save(changes: Record<string, string>): Promise<boolean>
   /** Forgets students who are no longer in any class. */
   prune(state: TeacherState): void
 }
 
-export function useFullNames(): FullNameStore {
+export function useFullNames(authorize: () => Promise<boolean>): FullNameStore {
   const [names, setNames] = useState(read)
   const write = (next: FullNames) => { localStorage.setItem(KEY, JSON.stringify(next)); setNames(next) }
   return {
     names,
     // Read again before writing, so another open tab is not overwritten.
-    save: changes => write(Object.fromEntries(Object.entries({ ...read(), ...changes }).map(([id, n]) => [id, n.trim()] as const).filter(([, n]) => n))),
+    save: async changes => {
+      if (!await authorize()) return false
+      write(Object.fromEntries(Object.entries({ ...read(), ...changes }).map(([id, n]) => [id, n.trim()] as const).filter(([, n]) => n)))
+      return true
+    },
     prune: state => {
       const ids = new Set(state.classes.flatMap(c => c.students.map(s => s.id)))
       write(Object.fromEntries(Object.entries(read()).filter(([id]) => ids.has(id))))

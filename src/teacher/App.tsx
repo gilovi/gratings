@@ -114,8 +114,8 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherState
   const [classId, setClassId] = useState(() => localStorage.getItem('classId') ?? '')
   const [adding, setAdding] = useState(false)
   const [managing, setManaging] = useState(false)
-  const { guard, send, screen } = useGuard(state, sendNow)
-  const fullNames = useFullNames()
+  const { guard, send, authorize, screen } = useGuard(state, sendNow)
+  const fullNames = useFullNames(authorize)
   const [today, setToday] = useState(todayInIsrael)
   useEffect(() => {
     const t = setInterval(() => setToday(todayInIsrael()), 60_000)
@@ -204,9 +204,9 @@ function Room({ room, step, send, fullNames, onManage }: { room: ClassRoom; step
     {!found.length && <p class="muted">לא נמצא תלמיד בשם ״{query.trim()}״ ב{room.name}. אפשר לתקן שם מלא בכפתור העריכה של התלמיד.</p>}
     {edited && <EditStudent key={edited.id} student={edited} fullName={full(edited)} onClose={() => setEditing(null)}
       onSave={async (name, fullName) => {
+        if (name === edited.name && fullName === full(edited)) return true
         if (name !== edited.name && !await send({ type: 'renameStudent', classId: room.id, studentId: edited.id, name })) return false
-        fullNames.save({ [edited.id]: fullName })
-        return true
+        return fullNames.save({ [edited.id]: fullName })
       }} />}
     <div class={chosen.length ? 'group active' : 'group'}>
       <button onClick={() => setPicked(chosen.length === students.length ? new Set() : new Set(students.map(s => s.id)))}>
