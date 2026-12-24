@@ -1,3 +1,4 @@
+import { MAIN } from '../shared/boards'
 import { useState } from 'preact/hooks'
 import type { Person } from '../photo/names'
 import type { TeacherState } from '../shared/types'
@@ -32,9 +33,12 @@ export function matchExisting(people: readonly Person[], students: readonly { id
   return found
 }
 
-function read(): FullNames {
+/** Teachers who share a computer keep separate lists. The main teacher's keeps its name from before there were others. */
+export const storageKey = (board: string) => (board === MAIN ? KEY : `${KEY}:${board}`)
+
+function read(key: string): FullNames {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '{}') as FullNames
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as FullNames
   } catch {
     return {}
   }
@@ -48,20 +52,21 @@ export interface FullNameStore {
   prune(state: TeacherState): void
 }
 
-export function useFullNames(authorize: () => Promise<boolean>): FullNameStore {
-  const [names, setNames] = useState(read)
-  const write = (next: FullNames) => { localStorage.setItem(KEY, JSON.stringify(next)); setNames(next) }
+export function useFullNames(authorize: () => Promise<boolean>, board: string): FullNameStore {
+  const key = storageKey(board)
+  const [names, setNames] = useState(() => read(key))
+  const write = (next: FullNames) => { localStorage.setItem(key, JSON.stringify(next)); setNames(next) }
   return {
     names,
     // Read again before writing, so another open tab is not overwritten.
     save: async changes => {
       if (!await authorize()) return false
-      write(Object.fromEntries(Object.entries({ ...read(), ...changes }).map(([id, n]) => [id, n.trim()] as const).filter(([, n]) => n)))
+      write(Object.fromEntries(Object.entries({ ...read(key), ...changes }).map(([id, n]) => [id, n.trim()] as const).filter(([, n]) => n)))
       return true
     },
     prune: state => {
       const ids = new Set(state.classes.flatMap(c => c.students.map(s => s.id)))
-      write(Object.fromEntries(Object.entries(read()).filter(([id]) => ids.has(id))))
+      write(Object.fromEntries(Object.entries(read(key)).filter(([id]) => ids.has(id))))
     },
   }
 }

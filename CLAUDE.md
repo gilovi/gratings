@@ -1,6 +1,6 @@
 # Class leaderboard
 
-Hebrew (RTL) classroom leaderboard: Cloudflare Worker + one Durable Object (`Board`), Vite frontend.
+Hebrew (RTL) classroom leaderboard: Cloudflare Worker + one Durable Object class (`Board`), one instance per teacher, Vite frontend. The `main` instance also keeps the list of teachers and checks every login.
 
 - `src/shared`: pure logic (scoring, ranking, Rosh Chodesh reminder) and the live-update client. Tests sit beside the code.
 - `src/worker`: API, sessions, storage, WebSocket broadcast. `src/teacher`: Preact control screen. `src/display`: projector screen, vanilla TS with Web Animations.

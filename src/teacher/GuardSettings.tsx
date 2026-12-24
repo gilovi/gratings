@@ -31,9 +31,10 @@ export function GuardSettings({ guard }: { guard: Guard }) {
   const changed = JSON.stringify(draft) !== JSON.stringify(config)
 
   return <section>
-    <p>אחרי זמן בלי שימוש במחשב, כל שינוי דורש טביעת אצבע: נקודות, שמות, תצוגה והגדרות. בלי זיהוי בזמן השינוי לא מתבצע.</p>
-    <p><b>{on ? 'ההגנה פעילה במחשב הזה.' : 'ההגנה כבויה במחשב הזה.'}</b></p>
-    {supported === false && <p class="error">הדפדפן לא מוצא זיהוי ביומטרי במחשב הזה. צריך להגדיר טביעת אצבע ב-Windows: הגדרות, חשבונות, אפשרויות כניסה.</p>}
+    <p>אחרי זמן בלי שימוש, כל שינוי דורש זיהוי: נקודות, שמות, תצוגה והגדרות. בלי זיהוי בזמן השינוי לא מתבצע.</p>
+    <p class="muted">הזיהוי הוא זה של המכשיר: טביעת אצבע, פנים, או קוד ה-PIN או הנעילה שלו. מי שיודע את הקוד יכול לעבור, אז כדאי לא להקליד אותו מול תלמידים.</p>
+    <p><b>{on ? 'ההגנה פעילה במכשיר הזה.' : 'ההגנה כבויה במכשיר הזה.'}</b></p>
+    {supported === false && <p class="error">הדפדפן לא מוצא אמצעי זיהוי במכשיר הזה, ולכן אי אפשר להפעיל את ההגנה. ב-Windows מגדירים טביעת אצבע, פנים או PIN: הגדרות, חשבונות, אפשרויות כניסה. בטלפון מגדירים נעילת מסך.</p>}
     <form onSubmit={e => { e.preventDefault(); void save(draft, 'ההגדרות נשמרו.') }}>
       {SWITCHES.map(([key, label]) => <label key={key} class="check"><input type="checkbox" checked={draft[key]} disabled={key === 'sound' && !draft.alarm}
         onChange={e => { const value = e.currentTarget.checked; setDraft(d => ({ ...d, [key]: value })) }} />{label}</label>)}
@@ -42,11 +43,11 @@ export function GuardSettings({ guard }: { guard: Guard }) {
       </label>)}
       <div class="inline">
         {on
-          ? <><button class="primary" disabled={busy || !changed}>שמירה בטביעת אצבע</button>
+          ? <><button class="primary" disabled={busy || !changed}>שמירה אחרי זיהוי</button>
             <button type="button" class="danger" disabled={busy} onClick={() => save({ credential: '' }, 'ההגנה כובתה.')}>כיבוי ההגנה</button></>
           : <button type="button" class="primary" disabled={busy || !supported} onClick={e => {
             if (e.currentTarget.form?.reportValidity()) void act(async () => { await guard.configure({ ...draft, credential: await register() }); return 'ההגנה הופעלה.' })
-          }}>הפעלה ורישום טביעת אצבע</button>}
+          }}>הפעלה וזיהוי ראשון</button>}
       </div>
     </form>
     {message && <p role="status">{message}</p>}

@@ -1,5 +1,6 @@
 import '@fontsource-variable/rubik'
 import './display.css'
+import { boardOfCode } from '../shared/boards'
 import { connectLive, wsUrl } from '../shared/live'
 import type { DisplayState } from '../shared/types'
 import { Stage } from './stage'
@@ -21,7 +22,7 @@ function ask(error = ''): void {
 function start(code: string): void {
   disconnect?.()
   disconnect = connectLive<DisplayState>({
-    wsUrl: wsUrl('display'),
+    wsUrl: `${wsUrl('display')}&board=${boardOfCode(code)}`,
     hello: code,
     poll: () => fetch('/api/display', { headers: { 'X-Class-Code': code } }),
     onStatus: online => { $('offline').hidden = online },
@@ -66,7 +67,7 @@ addEventListener('pointermove', () => {
   idle = setTimeout(() => document.body.classList.remove('active'), 2500)
 })
 
-const fromLink = /^#([A-Za-z0-9]{1,8})$/.exec(location.hash)?.[1]?.toUpperCase()
+const fromLink = /^#([A-Za-z0-9]{1,10})$/.exec(location.hash)?.[1]?.toUpperCase()
 const saved = fromLink ?? localStorage.getItem('classCode')
 // Measure names only once the font is in, so long ones are fitted correctly.
 void Promise.all(['אב', '12'].map(text => document.fonts.load('800 40px "Rubik Variable"', text)))

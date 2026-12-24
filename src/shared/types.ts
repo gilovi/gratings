@@ -29,6 +29,10 @@ export interface DateRange { from: string; to: string }
 export interface Settings { step: number; vacations: DateRange[] }
 
 export interface TeacherState { version: number; settings: Settings; classes: ClassRoom[] }
+/** What a teacher's screen gets: also which board it is. */
+export interface TeacherView extends TeacherState { board: string }
+
+export interface Teacher { id: string; name: string }
 
 export interface Row { id: string; name: string; points: number; rank: number; group: 'top' | 'bottom' | 'all' }
 export interface DisplayState { version: number; className: string; view: View; rows: Row[]; resets: number; deltas: Record<string, number> }

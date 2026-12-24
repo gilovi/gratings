@@ -1,35 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { todayOf } from '../shared/board'
+import { MAIN } from '../shared/boards'
 import { connectLive, wsUrl } from '../shared/live'
 import { reminderFor, todayInIsrael } from '../shared/reminder'
 import { ranked } from '../shared/ranking'
-import type { ClassRoom, Command, DayScore, Student, TeacherState, View } from '../shared/types'
+import type { ClassRoom, Command, DayScore, Student, TeacherView, View } from '../shared/types'
 import { EditStudent } from './EditStudent'
 import { fullNameOf, matches, useFullNames, type FullNameStore } from './fullNames'
 import { Manage } from './Manage'
+import { post } from './post'
+import { Teachers } from './Teachers'
 import { useGuard } from './useGuard'
 
 /** Resolves to the new state, or false when the command was not saved. */
-export type Send = (command: Command) => Promise<TeacherState | false>
+export type Send = (command: Command) => Promise<TeacherView | false>
 
 const VIEW_LABELS: [View, string][] = [['both', '5 ראשונים ואחרונים'], ['all', 'כולם'], ['top', '5 ראשונים'], ['bottom', '5 אחרונים']]
 const signed = (n: number) => (n < 0 ? `−${-n}` : `${n}`)
 
-const post = (path: string, body: unknown = {}) =>
-  fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-
 export function App() {
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking')
-  const [state, setState] = useState<TeacherState | null>(null)
+  const [state, setState] = useState<TeacherView | null>(null)
   const [online, setOnline] = useState(true)
   const [error, setError] = useState('')
 
-  const accept = useCallback((next: TeacherState) => setState(old => (old && old.version > next.version ? old : next)), [])
+  const board = useRef<string | undefined>(undefined)
+  board.current = state?.board
+  const accept = useCallback((next: TeacherView) => {
+    // Another teacher signed in from another tab: start over on their board.
+    if (board.current && board.current !== next.board) return location.reload()
+    setState(old => (old && old.version > next.version ? old : next))
+  }, [])
 
   const check = useCallback(async () => {
     try {
       const res = await fetch('/api/teacher')
-      if (res.ok) { accept(await res.json() as TeacherState); setAuth('in') } else setAuth('out')
+      if (res.ok) { accept(await res.json() as TeacherView); setAuth('in') } else setAuth('out')
     } catch {
       setOnline(false)
       setTimeout(check, 3000)
@@ -39,7 +45,7 @@ export function App() {
 
   useEffect(() => {
     if (auth !== 'in') return
-    return connectLive<TeacherState>({
+    return connectLive<TeacherView>({
       wsUrl: wsUrl('teacher'), poll: () => fetch('/api/teacher'),
       onState: accept, onStatus: setOnline, onDenied: () => { setState(null); setAuth('out') },
     })
@@ -54,7 +60,7 @@ export function App() {
   const send: Send = async command => {
     try {
       const res = await post('/api/command', command)
-      const body = await res.json() as TeacherState & { error?: string }
+      const body = await res.json() as TeacherView & { error?: string }
       if (res.ok) { accept(body); setOnline(true); setError(''); return body }
       if (res.status === 401) { setState(null); setAuth('out') }
       setError(body.error ?? 'הפעולה לא נשמרה')
@@ -80,14 +86,14 @@ function Toast({ text }: { text: string }) {
   return <div ref={ref} popover="manual" class="toast" role="alert">{text}</div>
 }
 
-function Login({ onIn }: { onIn: (s: TeacherState) => void }) {
+function Login({ onIn }: { onIn: (s: TeacherView) => void }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const submit = async (e: Event) => {
     e.preventDefault()
     try {
       const res = await post('/api/login', { code })
-      const body = await res.json() as TeacherState & { error?: string }
+      const body = await res.json() as TeacherView & { error?: string }
       if (res.ok) onIn(body)
       else setError(body.error ?? 'הכניסה נכשלה')
     } catch { setError('אין חיבור לאינטרנט') }
@@ -111,12 +117,13 @@ function AddClass({ send, onAdded }: { send: Send; onAdded?: () => void }) {
   </form>
 }
 
-function Board({ state, send: sendNow, online, onLogout }: { state: TeacherState; send: Send; online: boolean; onLogout: () => void }) {
+function Board({ state, send: sendNow, online, onLogout }: { state: TeacherView; send: Send; online: boolean; onLogout: () => void }) {
   const [classId, setClassId] = useState(() => localStorage.getItem('classId') ?? '')
   const [adding, setAdding] = useState(false)
   const [managing, setManaging] = useState(false)
+  const [teachers, setTeachers] = useState(false)
   const { guard, send, authorize, screen } = useGuard(state, sendNow)
-  const fullNames = useFullNames(authorize)
+  const fullNames = useFullNames(authorize, state.board)
   const [today, setToday] = useState(todayInIsrael)
   useEffect(() => {
     const t = setInterval(() => setToday(todayInIsrael()), 60_000)
@@ -142,6 +149,7 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherState
       </nav>
       <span class={online ? 'status' : 'status off'} role="status">{online ? 'מחובר' : 'מתחבר מחדש…'}</span>
       {room && <button onClick={() => setManaging(true)}>ניהול</button>}
+      {state.board === MAIN && <button onClick={() => setTeachers(true)}>מורים</button>}
       <button class="quiet" onClick={onLogout}>יציאה</button>
     </header>
     {reminder && <div class="reminder" role="status">
@@ -156,6 +164,7 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherState
     </section>}
     {room && <Room today={today} key={room.id} room={room} step={state.settings.step} send={send} fullNames={fullNames} onManage={() => setManaging(true)} />}
     {room && managing && <Manage room={room} vacations={state.settings.vacations} send={send} fullNames={fullNames} guard={guard} onClose={() => setManaging(false)} />}
+    {teachers && <Teachers authorize={authorize} onClose={() => setTeachers(false)} />}
     {screen}
   </>
 }

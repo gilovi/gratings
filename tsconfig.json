@@ -5,5 +5,5 @@
     "strict": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true, "noUnusedParameters": true,
     "noEmit": true, "skipLibCheck": true, "jsx": "react-jsx", "jsxImportSource": "preact"
   },
-  "include": ["src/shared", "src/teacher", "src/display", "vite.config.ts"]
+  "include": ["src/shared", "src/teacher", "src/display", "src/worker/index.test.ts", "vite.config.ts"]
 }

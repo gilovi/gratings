@@ -1,6 +1,6 @@
 import type { ComponentChildren, VNode } from 'preact'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { Command, TeacherState } from '../shared/types'
+import type { Command, TeacherView } from '../shared/types'
 import type { Send } from './App'
 import { verify } from './fingerprint'
 import { cleanConfig, IdleLock, penaltyFor, type GuardConfig } from './guard'
@@ -31,7 +31,7 @@ export interface Guard {
 }
 
 /** Wraps `send` so that any change after an idle stretch needs the teacher's fingerprint. */
-export function useGuard(state: TeacherState, send: Send): { guard: Guard; send: Send; authorize: () => Promise<boolean>; screen: VNode | null } {
+export function useGuard(state: TeacherView, send: Send): { guard: Guard; send: Send; authorize: () => Promise<boolean>; screen: VNode | null } {
   const [config, setConfig] = useState(() => cleanConfig(load(CONFIG)))
   const [attempt, setAttempt] = useState(() => load(ATTEMPT) as Attempt | null)
   const [alarm, setAlarm] = useState(false)
@@ -40,7 +40,7 @@ export function useGuard(state: TeacherState, send: Send): { guard: Guard; send:
   const latest = useRef({ config, state, send })
   latest.current = { config, state, send }
   const lock = useMemo(() => new IdleLock(localStorage, () => latest.current.config.idleMinutes * 60_000), [])
-  const answer = useRef<((result: TeacherState | boolean) => void) | undefined>(undefined)
+  const answer = useRef<((result: TeacherView | boolean) => void) | undefined>(undefined)
   const prompt = useRef<AbortController | undefined>(undefined)
   const on = !!config.credential
 
@@ -92,7 +92,7 @@ export function useGuard(state: TeacherState, send: Send): { guard: Guard; send:
     setAttempt(null)
     return open
   }
-  const reply = (result: TeacherState | boolean) => { answer.current?.(result); answer.current = undefined }
+  const reply = (result: TeacherView | boolean) => { answer.current?.(result); answer.current = undefined }
 
   const approve = async () => {
     if (!await identify()) return
@@ -132,9 +132,9 @@ export function useGuard(state: TeacherState, send: Send): { guard: Guard; send:
     localStorage.setItem(ATTEMPT, JSON.stringify(open))
     setAttempt(open)
     void approve()
-    return new Promise<TeacherState | boolean>(resolve => { answer.current = resolve })
+    return new Promise<TeacherView | boolean>(resolve => { answer.current = resolve })
   }
-  const guarded: Send = async command => (locked() ? await ask(command) as TeacherState | false : latest.current.send(command))
+  const guarded: Send = async command => (locked() ? await ask(command) as TeacherView | false : latest.current.send(command))
   const authorize = async () => !locked() || !!await ask(null)
   const cancel = () => { prompt.current?.abort(); take(); reply(false) }
 
@@ -181,12 +181,12 @@ function Ask({ until, name, penalty, alarm, asking, onRetry, onCancel }: {
     const t = setInterval(() => setLeft(until - Date.now()), 200)
     return () => clearInterval(t)
   }, [until])
-  return <Blocking class="guard" label="נדרשת טביעת אצבע">
-    <h2>נדרשת טביעת אצבע</h2>
-    <p>המחשב לא היה בשימוש. {name ? `כדי לשנות את הנקודות של ${name}` : 'כדי לבצע שינוי'} המורה צריך להזדהות.</p>
+  return <Blocking class="guard" label="נדרש זיהוי">
+    <h2>נדרש זיהוי</h2>
+    <p>הדף לא היה בשימוש. {name ? `כדי לשנות את הנקודות של ${name}` : 'כדי לבצע שינוי'} המורה צריך להזדהות.</p>
     <p class="count" role="timer">{Math.max(0, Math.ceil(left / 1000))}</p>
     <p>בלי זיהוי {[alarm && 'תופעל אזעקה', penalty > 0 && `יירדו ${penalty} נקודות`, !alarm && !penalty && 'השינוי לא יתבצע'].filter(Boolean).join(' ו')}.</p>
-    <button class="primary" disabled={asking} onClick={onRetry}>{asking ? 'ממתין לטביעת אצבע…' : 'ניסיון נוסף'}</button>
+    <button class="primary" disabled={asking} onClick={onRetry}>{asking ? 'ממתין לזיהוי…' : 'ניסיון נוסף'}</button>
     {onCancel && <button onClick={onCancel}>ביטול</button>}
   </Blocking>
 }
@@ -201,6 +201,6 @@ function Alarm({ config, asking, onStop, onEnd }: { config: GuardConfig; asking:
   }, [config])
   return <Blocking class="alarm" label="אזעקה">
     <h1>ניסיון לשנות נתונים בלי אישור!</h1>
-    <button disabled={asking} onClick={onStop}>{asking ? 'ממתין לטביעת אצבע…' : 'עצירה בטביעת אצבע'}</button>
+    <button disabled={asking} onClick={onStop}>{asking ? 'ממתין לזיהוי…' : 'עצירה אחרי זיהוי'}</button>
   </Blocking>
 }

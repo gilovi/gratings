@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fullNameOf, matchExisting, matches } from './fullNames'
+import { fullNameOf, matchExisting, matches, storageKey } from './fullNames'
 
 describe('matches', () => {
   it('finds a student by surname although the board shows only the first name', () => {
@@ -33,6 +33,13 @@ describe('matchExisting', () => {
   it('skips anyone it cannot tell apart', () => {
     expect(matchExisting([p('נועה', 'לוי'), p('נועה', 'כץ')], s('נועה', 'גיא'))).toEqual({})
     expect(matchExisting([p('נועה', 'לוי')], s('נועה', 'נועה ל'))).toEqual({})
+  })
+})
+
+describe('storageKey', () => {
+  it('keeps the names saved so far, and separates other teachers', () => {
+    expect(storageKey('main')).toBe('fullNames')
+    expect(storageKey('K7')).not.toBe(storageKey('main'))
   })
 })
 

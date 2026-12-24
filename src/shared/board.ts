@@ -143,7 +143,7 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
 const bad = (): never => { throw new CommandError('בקשה לא תקינה') }
 const text = (v: unknown): string => (typeof v === 'string' && v.length <= 100 ? v : bad())
 
-function cleanName(v: unknown): string {
+export function cleanName(v: unknown): string {
   const name = text(v).trim()
   if (!name) throw new CommandError('צריך לכתוב שם')
   if (name.length > MAX_NAME) throw new CommandError(`השם ארוך מדי (עד ${MAX_NAME} תווים)`)

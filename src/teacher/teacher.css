@@ -59,7 +59,7 @@ main { padding: 14px 18px 84px; }
 
 .group { position: fixed; inset: auto 0 0; display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--card); border-top: 1px solid var(--line); color: var(--muted); }
 .group.active { color: var(--ink); border-top-color: var(--accent); }
-.group .minus, .group .plus { min-width: 84px; font-size: 18px; } .group .minus { margin-inline-start: auto; }
+.group .minus, .group .plus { min-width: 84px; font-size: 18px; } .group .minus { margin-right: auto; } /* The button itself is LTR, so its inline start is on the wrong side. */
 
 .login, .empty { width: min(100% - 32px, 400px); margin: 14vh auto 0; display: grid; gap: 14px; }
 .empty { margin-top: 40px; } .login h1, .empty h1, .empty p { margin: 0; }
@@ -113,3 +113,18 @@ dialog.alarm[open] { display: grid; }
 dialog form label.check { display: flex; align-items: center; gap: 8px; }
 .name .day { display: flex; gap: 6px; } .name .day b { font-size: inherit; font-weight: 600; }
 .day .up { color: var(--plus); }
+
+/* Phones: students start as high on the screen as possible. */
+@media (max-width: 600px) {
+  header { flex-wrap: wrap; gap: 6px 8px; padding: 8px 12px; }
+  header nav { order: 1; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; }
+  header .status { margin-inline-end: auto; }
+  main { padding: 10px 12px 84px; }
+  .tools { display: grid; grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
+  .tools label { display: grid; gap: 2px; font-size: 13px; align-content: end; }
+  .tools label > * { width: 100%; padding-inline: 8px; }
+  .search, .undo { grid-column: 1 / -1; width: 100%; }
+  .group { gap: 8px; padding: 10px 12px; }
+  .group span { flex: 1; min-width: 0; font-size: 14px; }
+  .group .minus, .group .plus { min-width: 60px; padding-inline: 8px; }
+}
