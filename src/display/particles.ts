@@ -4,6 +4,8 @@ interface Particle {
 }
 
 const GOLD = ['#ffc53d', '#ff9f1c', '#ffe08a', '#2ec4a0', '#3d7bff']
+const FIRE = ['#fff3b0', '#ffc53d', '#ff8a1c', '#f2541b']
+const SMOKE = ['#ffffff', '#c3cedd', '#9fb0c8']
 const RED = ['#d7263d', '#ff6b6b', '#7d1128', '#5b6880']
 
 export class Particles {
@@ -35,6 +37,29 @@ export class Particles {
   spark(box: DOMRect): void {
     for (let i = 0; i < 3; i++) {
       this.add(box.x + Math.random() * box.width, box.bottom, (Math.random() - 0.5) * 80, 80 + Math.random() * 160, GOLD.slice(0, 3), 100, 3 + Math.random() * 5, 0.7)
+    }
+  }
+
+  /** Rocket exhaust from the middle of the card. */
+  flames(box: DOMRect): void {
+    for (let i = 0; i < 9; i++) {
+      this.add(box.x + box.width * (0.4 + Math.random() * 0.2), box.bottom - 6, (Math.random() - 0.5) * 170, 260 + Math.random() * 420, FIRE, 0, 9 + Math.random() * 16, 0.5)
+    }
+  }
+
+  /** Sparks in every direction from a collision. */
+  clash(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2
+      const speed = 200 + Math.random() * 900
+      this.add(x, y, Math.cos(a) * speed, Math.sin(a) * speed, FIRE, 500, 5 + Math.random() * 11, 0.9)
+    }
+  }
+
+  /** Air leaving a balloon. */
+  puff(box: DOMRect): void {
+    for (let i = 0; i < 2; i++) {
+      this.add(box.x + box.width / 2, box.y + box.height / 2, (Math.random() - 0.5) * 420, (Math.random() - 0.5) * 420, SMOKE, -60, 10 + Math.random() * 12, 0.7)
     }
   }
 
