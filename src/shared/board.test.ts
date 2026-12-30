@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { addBaseline, apply, CommandError, emptyState, parseCommand, scoreChanges, toDisplay, todayOf } from './board'
+import { addBaseline, apply, changesToday, CommandError, emptyState, parseCommand, scoreChanges, toDisplay, todayOf } from './board'
 import type { Command, TeacherState } from './types'
 
 let n = 0
@@ -229,5 +229,86 @@ describe('scoreChanges, for the permanent daily history', () => {
     expect(at({ type: 'reset', classId: room().id })).toEqual([])
     expect(at({ type: 'undo', classId: room().id })).toEqual([])
     expect(at({ type: 'setStep', step: 3 })).toEqual([])
+  })
+})
+
+describe('taking back one student\'s changes from today', () => {
+  const DAY1 = '2026-12-20', DAY2 = '2026-12-21'
+  let time: string
+  const now = () => ({ ...env, now: () => time })
+  const at = (c: Command) => { const changes = scoreChanges(state, c, now()); state = apply(state, c, now()); return changes }
+  const give = (delta: number, ...names: string[]) => at({ type: 'addPoints', classId: room().id, studentIds: names.map(idOf), delta })
+  const changes = (name: string, day = DAY1) => changesToday(room(), idOf(name), day)
+  const deltas = (name: string, day = DAY1) => changes(name, day).map(c => c.delta)
+  const takeBack = (name: string, ...actionIds: string[]) => at({ type: 'takeBack', classId: room().id, studentId: idOf(name), actionIds })
+  beforeEach(() => { time = `${DAY1}T08:00:00.000Z` })
+
+  it('lists only that student\'s changes from today, newest first', () => {
+    give(5, 'אבי')
+    time = `${DAY2}T08:00:00.000Z`
+    give(10, 'אבי', 'בני'); give(-5, 'אבי'); give(20, 'גיל')
+    expect(deltas('אבי', DAY2)).toEqual([-5, 10])
+  })
+  it('takes back an older change and leaves the later ones', () => {
+    give(5, 'אבי'); give(-10, 'אבי'); give(20, 'בני')
+    takeBack('אבי', changes('אבי')[1]!.id)
+    expect(points()).toEqual({ אבי: -10, בני: 20, גיל: 0 })
+    expect(deltas('אבי')).toEqual([-10])
+    expect(todayOf(room(), idOf('אבי'), DAY1)).toEqual({ gained: 0, lost: 10 })
+  })
+  it('can take back several at once, and corrects the permanent history', () => {
+    give(5, 'אבי'); give(-10, 'אבי')
+    const lines = takeBack('אבי', ...changes('אבי').map(c => c.id))
+    expect(lines.reduce((sum, l) => sum + l.gained, 0)).toBe(-5)
+    expect(lines.reduce((sum, l) => sum + l.lost, 0)).toBe(-10)
+    expect(points()['אבי']).toBe(0)
+  })
+  it('leaves the rest of the group, and undoing the action later does not touch the student again', () => {
+    give(5, 'אבי', 'בני')
+    takeBack('אבי', changes('אבי')[0]!.id)
+    expect(points()).toEqual({ אבי: 0, בני: 5, גיל: 0 })
+    expect(room().undo.at(-1)!.label).toContain('בני')
+    at({ type: 'undo', classId: room().id })
+    expect(points()).toEqual({ אבי: 0, בני: 0, גיל: 0 })
+  })
+  it('works on points given to the whole class', () => {
+    give(10, 'אבי', 'בני', 'גיל')
+    takeBack('אבי', changes('אבי')[0]!.id)
+    expect(points()).toEqual({ אבי: 0, בני: 10, גיל: 10 })
+    at({ type: 'undo', classId: room().id })
+    expect(points()).toEqual({ אבי: 0, בני: 0, גיל: 0 })
+    expect(room().base).toBe(0)
+  })
+  it('removes an action with nothing left in it from the undo list', () => {
+    give(5, 'אבי')
+    takeBack('אבי', changes('אבי')[0]!.id)
+    expect(room().undo).toEqual([])
+  })
+  it('refuses a change that was already taken back, or is not from today', () => {
+    give(5, 'אבי', 'בני')
+    const id = changes('אבי')[0]!.id
+    takeBack('אבי', id)
+    expect(() => takeBack('אבי', id)).toThrow(CommandError)
+    time = `${DAY2}T08:00:00.000Z`
+    expect(() => takeBack('בני', id)).toThrow(CommandError)
+    expect(points()['בני']).toBe(5)
+  })
+  it('does not reach changes from before a reset, unless the reset is undone', () => {
+    give(5, 'אבי')
+    at({ type: 'reset', classId: room().id })
+    expect(deltas('אבי')).toEqual([])
+    at({ type: 'undo', classId: room().id })
+    expect(deltas('אבי')).toEqual([5])
+  })
+  it('still reaches the first change of a busy day', () => {
+    give(7, 'אבי')
+    for (let i = 0; i < 150; i++) give(1, 'בני')
+    expect(deltas('אבי')).toEqual([7])
+  })
+  it('validates the request', () => {
+    const ok = { type: 'takeBack', classId: 'c', studentId: 's', actionIds: ['a'] }
+    expect(parseCommand(ok)).toEqual(ok)
+    expect(() => parseCommand({ ...ok, actionIds: [] })).toThrow(CommandError)
+    expect(() => parseCommand({ ...ok, actionIds: [1] })).toThrow(CommandError)
   })
 })

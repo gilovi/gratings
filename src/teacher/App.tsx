@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import { todayOf } from '../shared/board'
+import { changesToday, todayOf } from '../shared/board'
 import { MAIN } from '../shared/boards'
 import { connectLive, wsUrl } from '../shared/live'
 import { reminderFor, todayInIsrael } from '../shared/reminder'
@@ -8,10 +8,12 @@ import type { ClassRoom, Command, DayScore, Student, TeacherView, View } from '.
 import { EditStudent } from './EditStudent'
 import { fullNameOf, matches, useFullNames, type FullNameStore } from './fullNames'
 import { Manage } from './Manage'
+import { clear, NONE, toggle } from './marks'
 import { post } from './post'
 import { Projector } from './Projector'
 import { Teachers } from './Teachers'
 import { useGuard } from './useGuard'
+import { useMarks } from './useMarks'
 
 /** Resolves to the new state, or false when the command was not saved. */
 export type Send = (command: Command) => Promise<TeacherView | false>
@@ -175,7 +177,8 @@ function Board({ state, send: sendNow, online, onLogout }: { state: TeacherView;
 }
 
 function Room({ room, today, step, send, fullNames, onManage }: { room: ClassRoom; today: string; step: number; send: Send; fullNames: FullNameStore; onManage: () => void }) {
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [marks, setMarks] = useMarks()
+  const { picked } = marks
   const [byRank, setByRank] = useState(false)
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -186,10 +189,10 @@ function Room({ room, today, step, send, fullNames, onManage }: { room: ClassRoo
   const found = students.filter(s => matches(query, s.name, fullNames.names[s.id]))
   const edited = room.students.find(s => s.id === editing)
   const last = room.undo.at(-1)
+  const single = chosen.length === 1 ? room.students.find(s => s.id === chosen[0]) : undefined
 
   const score = (studentIds: string[], delta: number) => send({ type: 'addPoints', classId: room.id, studentIds, delta })
-  const toggle = (id: string) => setPicked(old => { const next = new Set(old); if (!next.delete(id)) next.add(id); return next })
-  const scorePicked = async (delta: number) => { if (await score(chosen, delta)) setPicked(new Set()) }
+  const scorePicked = async (delta: number) => { if (await score(chosen, delta)) setMarks(NONE) }
 
   if (!room.students.length) return <section class="empty">
     <h1>אין עדיין תלמידים ב{room.name}</h1>
@@ -199,7 +202,7 @@ function Room({ room, today, step, send, fullNames, onManage }: { room: ClassRoo
   return <main>
     <div class="tools">
       <input type="search" class="search" placeholder="חיפוש תלמיד" aria-label="חיפוש תלמיד לפי שם תצוגה או שם מלא" value={query}
-        onInput={e => setQuery(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Escape') setQuery('') }} />
+        onInput={e => setQuery(e.currentTarget.value)} onKeyDown={e => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} />
       <Step step={step} send={send} />
       <label>על המקרן
         <select value={room.view} onChange={e => send({ type: 'setView', classId: room.id, view: e.currentTarget.value as View })}>
@@ -214,7 +217,7 @@ function Room({ room, today, step, send, fullNames, onManage }: { room: ClassRoo
       <button class="undo" disabled={!last} onClick={() => send({ type: 'undo', classId: room.id })}>{last ? `ביטול: ${last.label}` : 'אין מה לבטל'}</button>
     </div>
     <ul class="students">
-      {found.map(s => <StudentCard key={s.id} s={s} day={todayOf(room, s.id, today)} fullName={query.trim() ? full(s) : s.name} onEdit={() => setEditing(s.id)} step={step} picked={picked.has(s.id)} onPick={() => toggle(s.id)} onScore={d => score([s.id], d)} />)}
+      {found.map(s => <StudentCard key={s.id} s={s} day={todayOf(room, s.id, today)} fullName={query.trim() ? full(s) : s.name} onEdit={() => setEditing(s.id)} step={step} picked={picked.has(s.id)} onPick={() => setMarks(old => toggle(old, s.id))} onScore={d => score([s.id], d)} />)}
     </ul>
     {!found.length && <p class="muted">לא נמצא תלמיד בשם ״{query.trim()}״ ב{room.name}. אפשר לתקן שם מלא בכפתור העריכה של התלמיד.</p>}
     {edited && <EditStudent key={edited.id} student={edited} fullName={full(edited)} onClose={() => setEditing(null)}
@@ -224,7 +227,9 @@ function Room({ room, today, step, send, fullNames, onManage }: { room: ClassRoo
         return fullNames.save({ [edited.id]: fullName })
       }} />}
     <div class={chosen.length ? 'group active' : 'group'}>
-      <button onClick={() => setPicked(chosen.length === students.length ? new Set() : new Set(students.map(s => s.id)))}>
+      {single && <TodayChanges key={single.id} student={single} changes={changesToday(room, single.id, today)}
+        onTakeBack={actionIds => send({ type: 'takeBack', classId: room.id, studentId: single.id, actionIds })} />}
+      <button onClick={() => setMarks(old => (chosen.length === students.length ? clear(old) : { ...old, picked: new Set(students.map(s => s.id)) }))}>
         {chosen.length === students.length ? 'ניקוי הסימון' : 'סימון כל הכיתה'}
       </button>
       <span>{chosen.length ? `${chosen.length} מסומנים` : 'לחיצה על שם מסמנת תלמיד לניקוד קבוצתי'}</span>
@@ -234,6 +239,23 @@ function Room({ room, today, step, send, fullNames, onManage }: { room: ClassRoo
       </>}
     </div>
   </main>
+}
+
+/** What the one marked student got and lost today; a click takes a change back. */
+function TodayChanges({ student, changes, onTakeBack }: { student: Student; changes: { id: string; delta: number }[]; onTakeBack: (actionIds: string[]) => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false)
+  if (!changes.length) return null
+  const takeBack = async (ids: string[]) => { setBusy(true); await onTakeBack(ids); setBusy(false) }
+  return <div class="changes" role="group" aria-label={`ביטול שינויים מהיום: ${student.name}`}>
+    <span>ביטול שינוי מהיום:</span>
+    {changes.map(({ id, delta }) => {
+      const amount = delta > 0 ? `+${delta}` : signed(delta)
+      return <button key={id} class={delta > 0 ? 'plus' : 'minus'} disabled={busy} title="ביטול השינוי" aria-label={`ביטול ${amount} מהיום: ${student.name}`} onClick={() => takeBack([id])}>
+        <span dir="ltr">{amount}</span> ✕
+      </button>
+    })}
+    {changes.length > 1 && <button disabled={busy} onClick={() => takeBack(changes.map(c => c.id))}>ביטול כולם</button>}
+  </div>
 }
 
 function Step({ step, send }: { step: number; send: Send }) {

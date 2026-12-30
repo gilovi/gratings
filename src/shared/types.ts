@@ -5,7 +5,7 @@ export interface Student { id: string; name: string; points: number }
 export interface Archive { id: string; at: string; rows: { name: string; points: number }[] }
 
 /** Enough to reverse one action: what each student gained, and the archive a reset created. */
-export interface UndoEntry { label: string; deltas: Record<string, number>; base?: number; archiveId?: string; /** The day points were given. */ day?: string }
+export interface UndoEntry { /** Missing in actions saved before single changes could be taken back. */ id?: string; label: string; deltas: Record<string, number>; base?: number; archiveId?: string; /** The day points were given. */ day?: string }
 
 export interface DayScore { gained: number; lost: number }
 /** An amount to add to one student's record of one day; negative when an action is taken back. */
@@ -59,6 +59,8 @@ export type Command =
   | { type: 'addPoints'; classId: string; studentIds: string[]; delta: number }
   | { type: 'reset'; classId: string }
   | { type: 'undo'; classId: string }
+  /** Takes back one student's part in actions from today; the other students keep theirs. */
+  | { type: 'takeBack'; classId: string; studentId: string; actionIds: string[] }
   | { type: 'setStep'; step: number }
   | { type: 'setVacations'; vacations: DateRange[] }
   | { type: 'setCampaign'; campaign: Campaign }

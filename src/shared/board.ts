@@ -8,7 +8,8 @@ export class CommandError extends Error {}
 
 export interface Env { newId(): string; newCode(): string; now(): string }
 
-const MAX_UNDO = 50
+/** Enough for a busy day, so that any change made today can be taken back. */
+const MAX_UNDO = 200
 const MAX_NAME = 40
 const MAX_STUDENTS = 60
 const MAX_POINTS = 1000
@@ -48,6 +49,23 @@ export function todayOf(room: ClassRoom, studentId: string, day: string): DaySco
   return (room.today?.date === day && room.today.scores[studentId]) || { gained: 0, lost: 0 }
 }
 
+/** The student's changes from the given day that can still be taken back, newest first. A reset closes everything before it. */
+export function changesToday(room: ClassRoom, studentId: string, day: string): { id: string; delta: number }[] {
+  const sinceReset = room.undo.slice(room.undo.findLastIndex(entry => entry.archiveId) + 1)
+  return sinceReset.flatMap(({ id, day: given, deltas }) => {
+    const delta = deltas[studentId]
+    return id && given === day && delta ? [{ id, delta }] : []
+  }).reverse()
+}
+
+function pointsLabel(delta: number, names: string[]): string {
+  const amount = delta > 0 ? `+${delta}` : `−${-delta}`
+  return `\u2066${amount}\u2069 ל-${names.length === 1 ? names[0] : `${names.length} תלמידים`}`
+}
+
+const takenBack = (day: string, studentId: string, delta: number): ScoreChange =>
+  ({ day, studentId, gained: Math.min(0, -delta), lost: Math.min(0, delta) })
+
 /** What a command, about to be applied, does to the daily records. */
 export function scoreChanges(state: TeacherState, command: Command, env: Env): ScoreChange[] {
   if (command.type === 'addPoints') {
@@ -55,10 +73,16 @@ export function scoreChanges(state: TeacherState, command: Command, env: Env): S
     return [...new Set(command.studentIds)].map(studentId =>
       ({ day, studentId, gained: Math.max(0, command.delta), lost: Math.max(0, -command.delta) }))
   }
+  if (command.type === 'takeBack') {
+    const room = state.classes.find(c => c.id === command.classId)
+    const day = todayInIsrael(new Date(env.now()))
+    return room ? changesToday(room, command.studentId, day).filter(c => command.actionIds.includes(c.id))
+      .map(c => takenBack(day, command.studentId, c.delta)) : []
+  }
   const last = command.type === 'undo' ? state.classes.find(c => c.id === command.classId)?.undo.at(-1) : undefined
   const day = last?.day
   if (!last || !day) return []
-  return Object.entries(last.deltas).map(([studentId, delta]) => ({ day, studentId, gained: Math.min(0, -delta), lost: Math.min(0, delta) }))
+  return Object.entries(last.deltas).filter(([, delta]) => delta).map(([studentId, delta]) => takenBack(day, studentId, delta))
 }
 
 /** Returns the next state; the given one is left untouched. */
@@ -114,9 +138,24 @@ export function apply(state: TeacherState, command: Command, env: Env): TeacherS
       const day = todayInIsrael(new Date(env.now()))
       if (room.today?.date !== day) room.today = { date: day, scores: {} }
       countToday()
-      const who = chosen.length === 1 ? chosen[0]!.name : `${chosen.length} תלמידים`
-      const amount = command.delta > 0 ? `+${command.delta}` : `−${-command.delta}`
-      remember({ label: `\u2066${amount}\u2069 ל-${who}`, deltas: Object.fromEntries(chosen.map(s => [s.id, command.delta])), base, day })
+      remember({ id: env.newId(), label: pointsLabel(command.delta, chosen.map(s => s.name)), deltas: Object.fromEntries(chosen.map(s => [s.id, command.delta])), base, day })
+      break
+    }
+    case 'takeBack': {
+      const from = student(command.studentId)
+      const open = changesToday(room, from.id, todayInIsrael(new Date(env.now())))
+      for (const id of new Set(command.actionIds)) {
+        const change = open.find(c => c.id === id)
+        if (!change) throw new CommandError('השינוי כבר בוטל, או שאינו מהיום')
+        const entry = room.undo.find(e => e.id === id)!
+        from.points -= change.delta
+        // Zero and not deleted: a student missing from the action would follow the baseline when it is undone.
+        entry.deltas[from.id] = 0
+        const left = Object.keys(entry.deltas).filter(s => entry.deltas[s])
+        if (left.length) entry.label = pointsLabel(change.delta, left.map(s => room.students.find(o => o.id === s)?.name ?? 'תלמיד שנמחק'))
+        else if (!entry.base) room.undo = room.undo.filter(e => e !== entry)
+      }
+      countToday()
       break
     }
     case 'reset': {
@@ -200,6 +239,10 @@ export function parseCommand(input: unknown): Command {
       const studentIds = list(c.studentIds, MAX_STUDENTS).map(text)
       const delta = integer(c.delta, -MAX_POINTS)
       return studentIds.length && delta !== 0 ? { type: c.type, classId: text(c.classId), studentIds, delta } : bad()
+    }
+    case 'takeBack': {
+      const actionIds = list(c.actionIds, MAX_UNDO).map(text)
+      return actionIds.length ? { type: c.type, classId: text(c.classId), studentId: text(c.studentId), actionIds } : bad()
     }
     case 'setStep': return { type: c.type, step: integer(c.step, 1) }
     case 'setVacations': return { type: c.type, vacations: list(c.vacations, 50).map(range).sort(byDate) }
